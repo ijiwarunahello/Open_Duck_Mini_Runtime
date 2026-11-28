@@ -14,7 +14,7 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "v2_rl_walk_mujoco.py"
 
 
-def install_fakes(monkeypatch, events):
+def install_fakes(monkeypatch, events, imu_error=None):
     class FakeHWI:
         def __init__(self, duck_config, serial_port):
             events.append("hwi")
@@ -48,10 +48,16 @@ def install_fakes(monkeypatch, events):
         def __init__(self, *args, **kwargs):
             pass
 
+    class FakeImu:
+        def __init__(self, *args, **kwargs):
+            events.append("imu")
+            if imu_error is not None:
+                raise imu_error
+
     fakes = {
         "rustypot_position_hwi": {"HWI": FakeHWI},
         "onnx_infer": {"OnnxInfer": Noop},
-        "raw_imu": {"Imu": Noop},
+        "raw_imu": {"Imu": FakeImu},
         "poly_reference_motion": {"PolyReferenceMotion": Noop},
         "xbox_controller": {"XBoxController": FakeController},
         "feet_contacts": {"FeetContacts": Noop},
@@ -73,8 +79,8 @@ def install_fakes(monkeypatch, events):
         monkeypatch.setitem(sys.modules, f"mini_bdx_runtime.{name}", module)
 
 
-def load_walk_module(monkeypatch, events):
-    install_fakes(monkeypatch, events)
+def load_walk_module(monkeypatch, events, imu_error=None):
+    install_fakes(monkeypatch, events, imu_error)
     spec = importlib.util.spec_from_file_location("walk_under_test", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -92,7 +98,6 @@ def test_controller_connects_before_servos_are_touched(monkeypatch, events):
 
     walk.RLWalk("model.onnx", commands=True)
 
-    assert events[0] == "controller"
     assert events.index("controller") < events.index("hwi")
     assert events.index("controller") < events.index("turn_on")
 
@@ -104,3 +109,27 @@ def test_without_commands_torque_still_turns_on(monkeypatch, events):
 
     assert "controller" not in events
     assert "turn_on" in events
+
+
+def test_imu_is_created_before_torque_turns_on(monkeypatch, events):
+    walk = load_walk_module(monkeypatch, events)
+
+    walk.RLWalk("model.onnx", commands=True)
+
+    assert events.index("imu") < events.index("controller")
+    assert events.index("imu") < events.index("hwi")
+    assert events.index("imu") < events.index("turn_on")
+
+
+def test_missing_imu_stops_before_torque(monkeypatch, events, capsys):
+    error = ValueError("No I2C device at address: 0x28")
+    walk = load_walk_module(monkeypatch, events, imu_error=error)
+
+    with pytest.raises(ValueError) as raised:
+        walk.RLWalk("model.onnx", commands=True)
+
+    assert raised.value is error
+    assert "turn_on" not in events
+    assert "hwi" not in events
+    assert "controller" not in events
+    assert "IMU (BNO055) not found" in capsys.readouterr().out

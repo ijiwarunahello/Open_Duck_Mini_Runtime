@@ -1,0 +1,18 @@
+{
+  "collection": "ms_zazzy_nibbling_locket_66e1d0ed",
+  "failed_files": [],
+  "indexed_chunks": 0,
+  "indexed_files": 1,
+  "last_completed_at": "2026-11-28T23:35:07.785837Z",
+  "last_started_at": "2026-11-28T23:35:05.502313Z",
+  "last_success_at": "2026-11-28T23:35:07.785837Z",
+  "milvus_uri": "~/.memsearch/milvus.db",
+  "operation": "index",
+  "paths": [
+    "/Users/iri/Workspaces/src/github.com/ijiwarunahello/Open_Duck_Mini_Runtime/.claude/worktrees/zazzy-nibbling-locket/.memsearch/memory"
+  ],
+  "schema_version": 1,
+  "status": "ok",
+  "total_files": 1,
+  "updated_at": "2026-11-28T23:35:07.785837Z"
+}
