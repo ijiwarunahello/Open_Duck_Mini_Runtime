@@ -79,6 +79,20 @@ class RLWalk:
                 self.control_freq, cutoff_frequency
             )
 
+        # Open the IMU first: if it is missing, exit before the controller wait and
+        # before torque, instead of turning the servos on and dropping them again.
+        try:
+            self.imu = Imu(
+                sampling_freq=int(self.control_freq),
+                user_pitch_bias=self.pitch_bias,
+                upside_down=self.duck_config.imu_upside_down,
+                flip_xy=self.duck_config.imu_flip_xy,
+                accel_bias=self.duck_config.imu_accel_bias,
+            )
+        except Exception as e:
+            print(f"IMU (BNO055) not found on I2C bus 1 (0x28): check wiring ({e})")
+            raise
+
         # Wait for the controller before touching the servos, so that the duck
         # stays limp after power-on until someone can drive it (systemd start).
         self.command_freq = 20  # hz
@@ -88,14 +102,6 @@ class RLWalk:
         self.hwi = HWI(self.duck_config, serial_port)
 
         self.start()
-
-        self.imu = Imu(
-            sampling_freq=int(self.control_freq),
-            user_pitch_bias=self.pitch_bias,
-            upside_down=self.duck_config.imu_upside_down,
-            flip_xy=self.duck_config.imu_flip_xy,
-            accel_bias=self.duck_config.imu_accel_bias,
-        )
 
         self.feet_contacts = FeetContacts()
 
