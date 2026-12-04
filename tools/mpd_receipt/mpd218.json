@@ -1,0 +1,12 @@
+{
+  "_comment": "MPD218 numbers. Pads list bottom-left first, row by row. Same values as electroworld's midi-map.json (pads from note 36, knobs CC 3/9/12/13/14/15), not yet checked on the device: open the page, press M, hit each pad and turn each knob, then fix the numbers here.",
+  "pads": [36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51],
+  "knobs": {
+    "energy": 3,
+    "curiosity": 9,
+    "whim": 12,
+    "gesture_size": 13,
+    "tempo": 14,
+    "blink": 15
+  }
+}

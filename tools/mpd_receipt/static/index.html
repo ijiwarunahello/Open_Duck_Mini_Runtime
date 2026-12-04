@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>duck と あそぼう</title>
+<link rel="stylesheet" href="/static/booth.css">
+</head>
+<body>
+<main class="g" id="main">
+  <section class="eye">
+    <canvas id="eye" width="576" height="432" aria-label="duck から みた せかい"></canvas>
+    <div class="cap">duck から みた せかい</div>
+    <div class="say" id="say">こんにちは</div>
+    <div class="rest" id="rest" hidden>duck は ちょっと おやすみ。め・みみ・おと だけ こたえるよ</div>
+  </section>
+
+  <section class="mid">
+    <h2 id="midTitle">あなたの えんそう</h2>
+    <svg id="score" viewBox="-210 0 1070 380" aria-label="たたいた きろく"></svg>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="t"><span id="left">パッドを たたくと はじまるよ</span><span id="count"></span></div>
+    <div class="handoff" id="handoff" hidden></div>
+  </section>
+
+  <section class="pads">
+    <h2>パッド</h2>
+    <div class="grid" id="grid"></div>
+    <div class="note">いちばん上の段は かかりの人が OK のときだけ</div>
+  </section>
+</main>
+
+<footer class="ops" id="ops" aria-label="かかり">
+  <span id="opsDuck"></span>
+  <span id="opsMidi"></span>
+  <span id="opsPrinter"></span>
+  <span id="opsWarn" class="warn"></span>
+</footer>
+
+<aside class="monitor" id="monitor" hidden aria-label="MIDI モニタ">
+  <div class="monHead"><b>MIDI</b><span id="monPort"></span><span id="monCount"></span><span class="keys">M で とじる</span></div>
+  <table><tbody id="monRows"></tbody></table>
+</aside>
+
+<script src="/static/booth.js"></script>
+</body>
+</html>

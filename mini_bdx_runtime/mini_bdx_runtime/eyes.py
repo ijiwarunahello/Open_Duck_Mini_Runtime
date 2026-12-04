@@ -1,5 +1,6 @@
 import board
 import digitalio
+import math
 import random
 import time
 from threading import Thread, Event
@@ -38,6 +39,22 @@ class Eyes:
 
     def cycle_mode(self):
         self.mode = MODES[(MODES.index(self.mode) + 1) % len(MODES)]
+        self._wake.set()
+        return self.mode
+
+    def set_mode(self, mode, min_interval=None, max_interval=None):
+        # Network events (network_commands.py) pick the mode and the blink interval.
+        if mode not in MODES:
+            raise ValueError(f"unknown eye mode: {mode}")
+        if min_interval is not None and max_interval is not None:
+            low, high = sorted((float(min_interval), float(max_interval)))
+            # Event.wait(inf) raises OverflowError and would stop the eye thread
+            if not (math.isfinite(low) and math.isfinite(high)):
+                raise ValueError(f"blink interval must be finite: {min_interval}, {max_interval}")
+            high = min(high, 60.0)
+            self.min_interval = max(0.2, low)
+            self.max_interval = max(self.min_interval, high)
+        self.mode = mode
         self._wake.set()
         return self.mode
 

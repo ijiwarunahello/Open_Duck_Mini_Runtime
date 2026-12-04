@@ -261,6 +261,15 @@ class XBoxController:
             up_down,
         )
 
+    def operator_present(self):
+        # False when the controller is disconnected (battery, radio) or no command has
+        # been read for WATCHDOG_TIMEOUT: nobody could pause the duck. Used to withdraw
+        # visitor walking (network_commands.py).
+        return (
+            self.p1 is not None
+            and time.time() - self.last_command_time <= WATCHDOG_TIMEOUT
+        )
+
     def get_last_command(self):
         A_pressed = False
         B_pressed = False

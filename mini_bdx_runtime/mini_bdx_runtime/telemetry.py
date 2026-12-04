@@ -27,7 +27,8 @@ class Telemetry:
     def due(self) -> bool:
         return self.clock() >= self._next
 
-    def send(self, paused: bool, commands, imu_data) -> None:
+    def send(self, paused: bool, commands, imu_data, extra: dict | None = None) -> None:
+        """extra: more JSON fields, e.g. source / walk_allowed / events from network_commands."""
         now = self.clock()
         if now < self._next:
             return
@@ -40,6 +41,8 @@ class Telemetry:
                 "acc": [round(float(a), 3) for a in imu_data["accelero"]],
                 "gyro": [round(float(g), 3) for g in imu_data["gyro"]],
             }
+            if extra:
+                payload.update(extra)
             self._sock.sendto(json.dumps(payload).encode(), self.address)
         except Exception:
             pass
