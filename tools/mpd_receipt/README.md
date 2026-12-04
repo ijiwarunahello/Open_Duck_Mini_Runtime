@@ -13,7 +13,7 @@ flowchart LR
   P -.->|serve が無いとき| CLI[phomemo print] -.-> T02
   W -->|kiosk| MON[1920x720 の 2 枚目]
   R -->|UDP 20 Hz :8093| PI[duck: walk loop<br/>network_commands]
-  PI -->|telemetry| PS[pi_stream :8091] -->|state.json + 64x48| R
+  PI -->|telemetry| PS[pi_stream :8091] -->|state.json + 64x64| R
 ```
 
 - 体験者は直接操縦しない。パッドは気分・仕草・表情、ノブはパラメータ。安全の要は duck 側 (`mini_bdx_runtime/network_commands.py`) にある。
@@ -65,6 +65,7 @@ tools/mpd_receipt/kiosk.sh             # 2 枚目 (+1920+0) に全画面
 - `kiosk.sh` は Chrome を `/tmp/mpd-receipt-kiosk` の使い捨てプロファイルで開く。ユーザーの Chrome の設定は変えない。ssh からでも動く。位置は `KIOSK_X`/`KIOSK_Y` (既定 1920,0。`xrandr` で確かめる)。
 - 印刷は `--serve` (既定 `http://127.0.0.1:8095`、`phomemo serve`) を優先する。答えなければ `phomemo print --device` を、5 秒・15 秒あけて最大 3 回試す。`--printer file:DIR` で紙を使わずにリハーサルできる (DIR にレイアウト JSON と PNG)。
 - データは `--data-dir` (既定 `~/mpd_receipt`): `spool/`、`midi.jsonl`、`booth.log`。
+- カメラは横向きに付いているので、フレームを時計回りに `--camera-rotate` 度 (0/90/180/270、既定 90。duck_vision の `rot` と同じ) 回してから、画面とレシートに使う。点の並びはフレームの実際の大きさ (一辺 64 まで) で決め、引き伸ばさない。実機のカメラは 64×64 を送る (pi_stream は 64×48 を頼むが、MJPEG は正方形で出てくる): 画面は 7 px の点で 448×448、レシートは 320×320。64×48 なら画面 576×432・レシート 320×240、48×64 なら 336×448・240×320。
 
 ### 画面と係のキー
 

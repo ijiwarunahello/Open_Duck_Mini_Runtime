@@ -47,11 +47,72 @@ def test_layout_has_the_shape_of_sample_b():
     assert els[6]["content"] == "きょう、だれかが 59 かい パッドを たたいて くれた。"
     assert "びっくり" in els[7]["content"] and "ねむい" in els[7]["content"]
     assert els[8]["content"] == "5.19 m くらい あるいたよ。"
-    assert image(els[3]["source"]).size == (320, 240)
+    assert image(els[3]["source"]).size == (320, 320)  # the fake camera sends 64x64, like the real one
+    assert els[3]["width"] == 320
     assert image(els[11]["source"]).size == (368, 56)
     assert layout["_meta"]["camera"] is True
     assert "_meta" not in printable
     json.dumps(printable)  # serializable as is
+
+
+def marked_frame(size=(64, 64)):
+    """A frame as the sideways camera sends it (the real one: 64x64): dark, with a bright
+    block in the top-left corner."""
+    img = Image.new("L", size, 0)
+    img.paste(255, (0, 0, size[0] // 4, size[1] // 4))
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="JPEG", quality=95)
+    return buf.getvalue()
+
+
+def inked_share(img, box):
+    region = img.convert("L").crop(box)
+    return sum(1 for p in region.tobytes() if p < 128) / (region.width * region.height)
+
+
+@pytest.mark.parametrize("source, rotate, size, corner", [
+    ((64, 64), 90, (320, 320), "top_right"),  # the real camera, the default: turned clockwise
+    ((64, 64), 0, (320, 320), "top_left"),
+    ((64, 64), 180, (320, 320), "bottom_right"),
+    ((64, 64), 270, (320, 320), "bottom_left"),
+    ((64, 48), 90, (240, 320), "top_right"),  # what pi_stream asks for: upright, not stretched
+    ((64, 48), 0, (320, 240), "top_left"),
+    ((64, 48), 180, (320, 240), "bottom_right"),
+    ((64, 48), 270, (240, 320), "bottom_left"),
+    ((128, 96), 90, (240, 320), "top_right"),  # larger: scaled down to 64 a side
+])  # fmt: skip
+def test_receipt_picture_is_turned_like_duck_vision(source, rotate, size, corner):
+    from tools.mpd_receipt.link import rotate_jpeg
+
+    frame = rotate_jpeg(marked_frame(source), rotate)
+    layout = receipt.receipt_for(session(frames=[(45.0, frame)]), 7)
+    el = receipt.printable(layout)["elements"][3]
+    eye = image(el["source"])
+    assert eye.size == size
+    assert el["width"] == size[0]  # printed at its own width: not stretched to 320
+    w, h = size
+    boxes = {"top_left": (0, 0, w // 5, h // 5), "top_right": (w - w // 5, 0, w, h // 5),
+             "bottom_left": (0, h - h // 5, w // 5, h), "bottom_right": (w - w // 5, h - h // 5, w, h)}
+    shares = {name: inked_share(eye, box) for name, box in boxes.items()}
+    assert shares[corner] > 0.3, shares  # bright is inked
+    assert all(v < 0.05 for name, v in shares.items() if name != corner), shares
+
+
+def test_duck_link_rotates_each_frame_once(monkeypatch):
+    from tools.mpd_receipt import link
+
+    with pytest.raises(ValueError):
+        link.DuckLink("http://x", rotate=45)
+    duck = link.DuckLink("http://x")  # default 90
+    raw = marked_frame()
+    duck.frames.put(raw)
+    calls = []
+    real = link.rotate_jpeg
+    monkeypatch.setattr(link, "rotate_jpeg", lambda j, d: calls.append(d) or real(j, d))
+    first = duck.frame()
+    assert duck.frame() is first and calls == [90]
+    assert Image.open(io.BytesIO(first)).size == (64, 64)
+    assert first != raw  # turned, even though the square keeps its size
 
 
 def test_no_camera_draws_the_pet_and_head_only_play_says_so():

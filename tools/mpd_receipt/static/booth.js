@@ -12,30 +12,53 @@ let last = null;
 let lanesDrawn = "";
 
 // ------------------------------------------------------------- duck's-eye dots
-const eye = $("eye").getContext("2d");
+// The server turns the frame upright (--camera-rotate, 90 by default). One square dot per
+// camera pixel (at most 64 a side), as large as fits a 576x448 box, centred in the column:
+// the real camera's 64x64 -> 7 px dots (448x448), 64x48 -> 9 px (576x432), 48x64 -> 7 px (336x448).
+const EYE_BOX_W = 576;
+const EYE_BOX_H = 448;
+const EYE_MAX = 64;
+const eyeCanvas = $("eye");
+const eye = eyeCanvas.getContext("2d");
 const src = document.createElement("canvas");
-src.width = 64; src.height = 48;
 const srcCtx = src.getContext("2d", { willReadFrequently: true });
 const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 let frameOk = false;
+let grid = null; // {cols, rows, dot}
+
+function eyeGrid(width, height) {
+  const scale = Math.min(1, EYE_MAX / Math.max(width, height, 1));
+  const cols = Math.max(1, Math.round(width * scale));
+  const rows = Math.max(1, Math.round(height * scale));
+  if (!grid || grid.cols !== cols || grid.rows !== rows) {
+    const dot = Math.max(2, Math.min(9, Math.floor(EYE_BOX_W / cols), Math.floor(EYE_BOX_H / rows)));
+    grid = { cols, rows, dot };
+    src.width = cols; src.height = rows;
+    eyeCanvas.width = cols * dot; eyeCanvas.height = rows * dot;
+    eyeCanvas.style.marginLeft = `${Math.max(0, Math.floor((EYE_BOX_W - cols * dot) / 2))}px`;
+  }
+  return grid;
+}
 
 function drawDots(img) {
+  // Without a frame, keep the last grid (before any frame: the real camera's 64x64)
+  const { cols, rows, dot } = img ? eyeGrid(img.width, img.height) : (grid || eyeGrid(64, 64));
   eye.fillStyle = "#10131a";
-  eye.fillRect(0, 0, 576, 432);
+  eye.fillRect(0, 0, eyeCanvas.width, eyeCanvas.height);
   if (img) {
-    srcCtx.drawImage(img, 0, 0, 64, 48);
+    srcCtx.drawImage(img, 0, 0, cols, rows);
   }
-  const d = img ? srcCtx.getImageData(0, 0, 64, 48).data : null;
-  for (let y = 0; y < 48; y++) {
-    for (let x = 0; x < 64; x++) {
+  const d = img ? srcCtx.getImageData(0, 0, cols, rows).data : null;
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
       let lit = false;
       if (d) {
-        const i = (y * 64 + x) * 4;
+        const i = (y * cols + x) * 4;
         const v = Math.min(255, (0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]) * 1.6);
         lit = v > (BAYER[y % 4][x % 4] + 0.5) * 16;
       }
       eye.fillStyle = lit ? "#f2d79a" : (d ? "#1f4a4c" : "#1a2230");
-      eye.fillRect(x * 9 + 1, y * 9 + 1, 7, 7);
+      eye.fillRect(x * dot + 1, y * dot + 1, dot - 2, dot - 2);
     }
   }
 }

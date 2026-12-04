@@ -16,7 +16,7 @@ html, body {
 .g { display: grid; grid-template-columns: 640px 1fr 560px; height: 720px; width: 1920px; }
 
 .eye { padding: 40px 0 0 48px; }
-#eye { width: 576px; height: 432px; border: 3px solid var(--sand); border-radius: 10px; display: block; background: #10131a; }
+#eye { border: 3px solid var(--sand); border-radius: 10px; display: block; background: #10131a; }
 .cap { font-size: 28px; color: var(--sand); margin: 14px 0 0 4px; }
 .say { font-size: 72px; font-weight: 700; margin: 22px 0 0 4px; white-space: nowrap; }
 .say.small { font-size: 48px; margin-top: 34px; }

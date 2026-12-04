@@ -209,6 +209,7 @@ class Booth:
             "active_pads": active,
             "last_pad": last_pad,
             "walk_allowed": self.duck["walk_allowed"],
+            "camera_rotate": getattr(self.duck_link, "rotate", 0),
             "duck": {"status": self.duck["status"], "source": self.duck["source"],
                      "age_s": self.duck["age_s"], "events": self.duck_events},
             "handoff": self.handoff_state() if self.exp.state != "play" else None,
@@ -296,6 +297,8 @@ def main(argv=None) -> None:
     ap.add_argument("--data-dir", default="~/mpd_receipt", help="spool, MIDI log, booth log")
     ap.add_argument("--pet", metavar="DIR", help="Codex pet folder: its face replaces the camera when there is none")
     ap.add_argument("--qr", default=receipt.DEFAULT_QR)
+    ap.add_argument("--camera-rotate", type=int, default=90, choices=(0, 90, 180, 270),
+                    help="turn the camera frame clockwise (the camera is mounted sideways; as duck_vision's rot)")
     ap.add_argument("--play-seconds", type=float, default=90.0)
     ap.add_argument("--idle-end-seconds", type=float, default=10.0)
     ap.add_argument("--port", type=int, default=8094)
@@ -322,7 +325,7 @@ def main(argv=None) -> None:
 
         _, pet_sheet = load_pet(args.pet)
 
-    duck_link = DuckLink(args.pi or f"http://{args.duck}:8091")
+    duck_link = DuckLink(args.pi or f"http://{args.duck}:8091", rotate=args.camera_rotate)
     duck_link.start(log=log)
     spool = Spool(os.path.join(data_dir, "spool"))
     printer = build_printer(args, data_dir)
