@@ -122,5 +122,13 @@ def test_set_mode_picks_mode_and_blink_interval(eyes_module):
         assert (eyes.min_interval, eyes.max_interval) == (1.0, 4.0)
         with pytest.raises(ValueError):
             eyes.set_mode("disco")
+        # Event.wait(inf) would raise OverflowError in the eye thread and stop it
+        for bad in (float("inf"), float("nan")):
+            with pytest.raises(ValueError):
+                eyes.set_mode("blink", 1.0, bad)
+        assert (eyes.min_interval, eyes.max_interval) == (1.0, 4.0)
+        eyes.set_mode("blink", 1.0, 1e9)
+        assert eyes.max_interval == 60.0
+        assert eyes._thread.is_alive()
     finally:
         eyes.stop()

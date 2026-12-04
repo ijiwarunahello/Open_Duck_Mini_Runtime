@@ -27,8 +27,10 @@ increasing id, so each one runs once.
 from __future__ import annotations
 
 import json
+import math
 import socket
 import time
+from collections import deque
 
 import numpy as np
 
@@ -58,6 +60,11 @@ EVENT_TYPES = ("gesture", "eyes", "projector", "sound")
 EYE_MODES = ("blink", "on", "off")
 # A sender that restarts counts from 0 again; accept that instead of ignoring it forever.
 SEQ_RESTART_GAP = 1000
+# Per control cycle (20 ms): the booth sends 1 datagram per 50 ms, so these only bite on a flood
+MAX_DATAGRAMS_PER_POLL = 8  # parsed (the newest ones)
+MAX_READS_PER_POLL = 64  # read; the rest wait in the socket for the next cycle
+MAX_DATAGRAM_BYTES = 4096  # longer datagrams arrive truncated and fail to parse
+MAX_EVENTS_PER_PACKET = 16
 
 
 def clip(value, low, high):
@@ -126,25 +133,81 @@ class EventLimiter:
         return True
 
 
+def finite_number(value) -> float | None:
+    """A real, finite JSON number (not a bool, a string, NaN or Infinity), else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        value = float(value)
+    except (OverflowError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def finite_int(value) -> int | None:
+    """A JSON integer (or a whole float such as 3.0) that fits a float, else None."""
+    number = finite_number(value)
+    if number is None or number != int(number):
+        return None
+    return int(number)
+
+
+def parse_event(event) -> dict | None:
+    """Keeps an event only when its id is an integer, its type a string and every other
+    value a short string, a bool or a finite number (an Infinity interval would stop the
+    eye thread)."""
+    if not isinstance(event, dict):
+        return None
+    event_id = finite_int(event.get("id"))
+    kind = event.get("type")
+    if event_id is None or not isinstance(kind, str):
+        return None
+    out = {"id": event_id, "type": kind[:32]}
+    for key, value in event.items():
+        if key in ("id", "type") or not isinstance(key, str):
+            continue
+        if isinstance(value, bool):
+            out[key[:32]] = value
+        elif isinstance(value, str):
+            out[key[:32]] = value[:32]
+        else:
+            number = finite_number(value)
+            if number is None:
+                return None
+            out[key[:32]] = number
+    return out
+
+
 def parse_packet(data: bytes) -> dict | None:
+    """A datagram -> {"seq", "cmd", "pff", "ears", "events"}, or None for anything malformed.
+
+    Never raises: one bad datagram must not stop the walk loop.
+    """
     try:
         msg = json.loads(data)
         if not isinstance(msg, dict):
             return None
-        seq = int(msg["seq"])
-        cmd = [float(c) for c in msg["cmd"]]
-        if len(cmd) != 7 or not all(np.isfinite(cmd)):
+        seq = finite_int(msg.get("seq"))
+        raw_cmd = msg.get("cmd")
+        if seq is None or not isinstance(raw_cmd, list) or len(raw_cmd) != 7:
             return None
-        pff = msg.get("pff")
-        pff = float(pff) if pff is not None and np.isfinite(float(pff)) else None
+        cmd = [finite_number(c) for c in raw_cmd]
+        if any(c is None for c in cmd):
+            return None
+        pff = finite_number(msg.get("pff"))
         ears = msg.get("ears")
         if ears is not None:
-            ears = [clip(e, 0.0, 1.0) for e in ears][:2]
-            if len(ears) != 2:
+            ears = [finite_number(e) for e in ears] if isinstance(ears, list) else None
+            if ears is None or len(ears) != 2 or any(e is None for e in ears):
                 ears = None
-        events = [e for e in msg.get("events", []) if isinstance(e, dict) and "id" in e]
+            else:
+                ears = [clip(e, 0.0, 1.0) for e in ears]
+        raw_events = msg.get("events", [])
+        if not isinstance(raw_events, list):
+            raw_events = []
+        events = [e for e in (parse_event(e) for e in raw_events[:MAX_EVENTS_PER_PACKET]) if e]
         return {"seq": seq, "cmd": cmd, "pff": pff, "ears": ears, "events": events}
-    except (ValueError, TypeError, KeyError):
+    except Exception:  # RecursionError on deep JSON, UnicodeDecodeError, ...
         return None
 
 
@@ -164,17 +227,30 @@ class NetworkCommandSource:
         self.last_packet_at: float | None = None
         self.latest: dict | None = None
         self.peer = None
+        self.dropped = 0  # datagrams read but not parsed (flood)
 
     def poll(self) -> list[dict]:
-        """Read every pending datagram. Returns the new events, in order."""
-        new_events = []
-        while True:
+        """Read pending datagrams, a bounded number per control cycle. Returns the new
+        events, in order.
+
+        At most MAX_READS_PER_POLL datagrams are read; only the newest
+        MAX_DATAGRAMS_PER_POLL of them are parsed, the older ones are dropped, and anything
+        still in the socket waits for the next cycle. A flood costs a fixed amount of time
+        per cycle instead of stopping the loop. (Events ride in several packets, so a
+        dropped packet does not lose one.)
+        """
+        pending: deque = deque(maxlen=MAX_DATAGRAMS_PER_POLL)
+        reads = 0
+        for _ in range(MAX_READS_PER_POLL):
             try:
-                data, peer = self.sock.recvfrom(65536)
-            except (BlockingIOError, InterruptedError):
+                pending.append(self.sock.recvfrom(MAX_DATAGRAM_BYTES))
+            except OSError:  # BlockingIOError when empty, InterruptedError, socket errors
                 break
-            except OSError:
-                break
+            reads += 1
+        self.dropped += reads - len(pending)
+
+        new_events = []
+        for data, peer in pending:
             msg = parse_packet(data)
             if msg is None:
                 continue
@@ -188,10 +264,9 @@ class NetworkCommandSource:
             self.last_seq = seq
             self.latest = msg
             self.last_packet_at = self.clock()
-            for event in sorted(msg["events"], key=lambda e: int(e["id"])):
-                event_id = int(event["id"])
-                if self.last_event_id is None or event_id > self.last_event_id:
-                    self.last_event_id = event_id
+            for event in sorted(msg["events"], key=lambda e: e["id"]):  # ids checked by parse_packet
+                if self.last_event_id is None or event["id"] > self.last_event_id:
+                    self.last_event_id = event["id"]
                     new_events.append(event)
         return new_events
 
@@ -229,7 +304,8 @@ class CommandArbiter:
 
     def __init__(self, source: NetworkCommandSource,
                  max_head_rate: float = DEFAULT_MAX_HEAD_RATE, clock=time.monotonic,
-                 event_limiter: EventLimiter | None = None, max_recent_events: int = 8):
+                 event_limiter: EventLimiter | None = None, max_recent_events: int = 8,
+                 log=print):
         self.source = source
         self.clock = clock
         self.head = HeadRateLimiter(max_head_rate)
@@ -240,19 +316,48 @@ class CommandArbiter:
         self.active = "idle"
         self.recent_events: list[dict] = []
         self.max_recent_events = max_recent_events
+        self.errors = 0
+        self.log = log
 
     def toggle_walk(self) -> bool:
         self.walk_allowed = not self.walk_allowed
         return self.walk_allowed
 
-    def step(self, gamepad_cmd, left_trigger=0.0, right_trigger=0.0, buttons=None) -> dict:
+    def step(self, gamepad_cmd, left_trigger=0.0, right_trigger=0.0, buttons=None,
+             operator_present: bool = True) -> dict:
         """Returns {"cmd", "pff", "ears", "source", "events"}.
 
         pff is None when the caller keeps its own phase frequency (controller in charge);
         ears is None when the caller keeps the triggers.
+
+        operator_present=False (controller disconnected or its watchdog fired): walking is
+        withdrawn and the network is ignored, because nobody could pause the duck.
+
+        Never raises: on any internal error the result is neutral (walk axes 0, the head
+        held where it is) and the walk loop goes on.
         """
+        try:
+            return self._step(gamepad_cmd, left_trigger, right_trigger, buttons, operator_present)
+        except Exception as e:
+            self.errors += 1
+            if self.errors <= 5 or self.errors % 100 == 0:
+                self.log(f"Network commands: error {self.errors}, holding neutral ({e!r})")
+            self.active = "error"
+            return {"cmd": [0.0, 0.0, 0.0, *self.head.current], "pff": None, "ears": None,
+                    "source": self.active, "events": []}
+
+    def _step(self, gamepad_cmd, left_trigger, right_trigger, buttons, operator_present) -> dict:
         now = self.clock()
-        new_events = self.source.poll()
+        try:
+            new_events = self.source.poll()
+        except Exception as e:  # poll() should not raise; if it does, drop this cycle's input
+            self.errors += 1
+            if self.errors <= 5:
+                self.log(f"Network commands: poll failed ({e!r})")
+            new_events = []
+        if not operator_present:
+            self.walk_allowed = False
+            new_events = []
         if not gamepad_is_neutral(gamepad_cmd, left_trigger, right_trigger, buttons):
             self.gamepad_active_until = now + GAMEPAD_PRIORITY_S
 
@@ -261,14 +366,15 @@ class CommandArbiter:
         if now < self.gamepad_active_until:
             self.active = "gamepad"
             cmd = [float(c) for c in gamepad_cmd]
-        elif self.source.fresh():
+        elif operator_present and self.source.fresh():
             self.active = "network"
             net_cmd, net_pff, ears = self.source.command()
             cmd = clip_visitor_command(net_cmd, self.walk_allowed)
             pff = clip_visitor_pff(net_pff, self.walk_allowed)
         else:
-            # Nobody is driving: the controller's (neutral) command, ramped down by the loop
-            self.active = "idle"
+            # Nobody is driving (or no operator): the controller's (neutral) command,
+            # ramped down by the loop
+            self.active = "idle" if operator_present else "no_operator"
             cmd = [float(c) for c in gamepad_cmd]
 
         # A long gap (start-up, a stall) must not let the head jump: at most 0.1 s per step
@@ -278,13 +384,12 @@ class CommandArbiter:
 
         executed = []
         for event in new_events:
-            kind = str(event.get("type", ""))
+            kind = event["type"]
             if kind not in EVENT_TYPES:
                 continue
             if not self.events.allow(kind):
                 continue
-            record = {k: v for k, v in event.items() if isinstance(v, (str, int, float, bool))}
-            executed.append(record)
-            self.recent_events.append(record)
+            executed.append(event)
+            self.recent_events.append(event)
         del self.recent_events[: -self.max_recent_events]
         return {"cmd": cmd, "pff": pff, "ears": ears, "source": self.active, "events": executed}

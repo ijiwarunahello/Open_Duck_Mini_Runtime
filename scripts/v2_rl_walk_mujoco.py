@@ -248,9 +248,17 @@ class RLWalk:
     def apply_network_commands(self, left_trigger, right_trigger):
         """Mix in the visitor's commands (network_commands.py). Called once per cycle."""
         buttons = self.buttons if self.commands else None
+        # Without a controller nobody can pause the duck: visitors keep the head only
+        operator_present = False
         if self.commands:
+            operator_present = bool(self.xbox_controller.operator_present())
+            if not operator_present and not self.xbox_controller.head_control_mode:
+                # Controller lost (battery, radio) or its watchdog fired: back to head
+                # mode, so walking stays withdrawn until the operator presses Y again
+                self.xbox_controller.head_control_mode = True
+                print("Controller lost: visitor walking off, network commands ignored")
             # Walking follows the controller's stick mode (Y), never the network
-            walk = not self.xbox_controller.head_control_mode
+            walk = operator_present and not self.xbox_controller.head_control_mode
             if walk != self.network.walk_allowed:
                 self.network.walk_allowed = walk
                 print(f"Visitor walking {'allowed' if walk else 'off (head only)'}")
@@ -259,7 +267,13 @@ class RLWalk:
             # In walk mode the controller keeps its last head values; a stick held while
             # pressing Y would otherwise count as the operator driving, forever.
             gamepad_cmd[3:] = [0.0] * 4
-        out =self.network.step(gamepad_cmd, left_trigger, right_trigger, buttons)
+        out = self.network.step(
+            gamepad_cmd,
+            left_trigger,
+            right_trigger,
+            buttons,
+            operator_present=operator_present or not self.commands,
+        )
         self.last_commands = out["cmd"]
         if out["pff"] is not None:
             if not (buttons is not None and buttons.LB.is_pressed):
@@ -349,7 +363,13 @@ class RLWalk:
                             print("UNPAUSE")
 
                 if self.network is not None:
-                    self.apply_network_commands(left_trigger, right_trigger)
+                    try:
+                        self.apply_network_commands(left_trigger, right_trigger)
+                    except Exception as e:
+                        # Never let the visitor input stop the policy with torque on:
+                        # stop walking, keep the head where it is
+                        print(f"Network commands failed, neutral: {e!r}")
+                        self.last_commands = [0.0, 0.0, 0.0, *list(self.last_commands)[3:7]]
 
                 if self.telemetry is not None and self.telemetry.due():
                     # While paused the policy does not read the IMU, so taking a sample is

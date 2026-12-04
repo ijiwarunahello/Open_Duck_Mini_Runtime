@@ -45,11 +45,19 @@ def install_fakes(monkeypatch, events, config):
 
     class FakeController:
         script = []  # commands handed out, one per cycle
+        present = []  # operator_present() per cycle (True when the list is short)
+        held = ()  # buttons held down the whole time
 
         def __init__(self, command_freq):
             self.head_control_mode = False
             self.buttons = FakeButtons()
+            for name in self.held:
+                getattr(self.buttons, name).is_pressed = True
             self.calls = 0
+
+        def operator_present(self):
+            i = self.calls - 1
+            return self.present[i] if 0 <= i < len(self.present) else True
 
         def get_last_command(self):
             if self.calls >= len(self.script):
@@ -108,9 +116,11 @@ def install_fakes(monkeypatch, events, config):
     return FakeController
 
 
-def make_walk(monkeypatch, events, config=None, script=()):
+def make_walk(monkeypatch, events, config=None, script=(), present=(), held=()):
     controller = install_fakes(monkeypatch, events, config or {})
     controller.script = list(script)
+    controller.present = list(present)
+    controller.held = tuple(held)
     spec = importlib.util.spec_from_file_location("walk_under_test", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -188,4 +198,96 @@ def test_enabled_visitor_command_is_clipped_and_events_reach_the_eyes(monkeypatc
     assert rl.network_status["source"] == "network"
     assert rl.network_status["walk_allowed"] is True
     assert rl.network_status["events"][0]["type"] == "eyes"
+    rl.network.source.close()
+
+
+def network_config(**extra):
+    return {"network_commands": True, "network_commands_port": free_udp_port(),
+            "network_commands_max_head_rate": 100.0, **extra}
+
+
+def send_udp(port, *messages):
+    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    for msg in messages:
+        data = msg if isinstance(msg, bytes) else json.dumps(msg).encode()
+        tx.sendto(data, ("127.0.0.1", port))
+    tx.close()
+    time.sleep(0.02)
+
+
+WALK = [0.08, 0, 0.4, 0, 0, 0.1, 0]
+
+
+def test_controller_lost_withdraws_walking_until_y_again(monkeypatch, events):
+    config = network_config()
+    present = [True, True, False, False, True, True]
+    rl, seen = make_walk(monkeypatch, events, config, script=[[0.0] * 7] * 6, present=present)
+    rl.xbox_controller.head_control_mode = False  # operator had allowed walking
+    send_udp(config["network_commands_port"], {"seq": 1, "cmd": WALK})
+
+    rl.run()
+
+    assert seen[0][0] == 0.08 and seen[1][0] == 0.08  # walking while the operator is there
+    # lost: walking stops and the network is ignored; the decel ramp brings vx down
+    assert seen[2][0] < 0.08 and seen[3][0] < seen[2][0]
+    assert rl.xbox_controller.head_control_mode is True  # reconnecting does not restore it
+    assert rl.network.walk_allowed is False
+    assert rl.network_status["walk_allowed"] is False
+    rl.network.source.close()
+
+
+def test_network_cannot_unpause(monkeypatch, events):
+    config = network_config(start_paused=True)
+    rl, _ = make_walk(monkeypatch, events, config, script=[[0.0] * 7] * 5)
+    rl.xbox_controller.head_control_mode = False
+    send_udp(config["network_commands_port"],
+             {"seq": 1, "cmd": WALK, "paused": False, "unpause": True,
+              "events": [{"id": 1, "type": "pause"}, {"id": 2, "type": "unpause"},
+                         {"id": 3, "type": "A"}]})
+
+    rl.run()
+
+    assert rl.paused is True
+    rl.network.source.close()
+
+
+def test_lb_held_keeps_the_operators_phase_frequency(monkeypatch, events):
+    config = network_config()
+    rl, _ = make_walk(monkeypatch, events, config, script=[[0.0] * 7] * 3, held=("LB",))
+    rl.xbox_controller.head_control_mode = False
+    send_udp(config["network_commands_port"], {"seq": 1, "cmd": WALK, "pff": 1.15})
+
+    rl.run()
+
+    assert rl.phase_frequency_factor == 1.3
+    rl.network.source.close()
+
+
+def test_hostile_packets_do_not_stop_the_walk_loop(monkeypatch, events):
+    config = network_config()
+    rl, seen = make_walk(monkeypatch, events, config, script=[[0.0] * 7] * 4)
+    send_udp(config["network_commands_port"],
+             b'{"seq":Infinity,"cmd":[0,0,0,0,0,0,0]}',
+             {"seq": 1, "cmd": [0] * 7, "events": [{"id": "x", "type": "eyes"}]},
+             {"seq": 2, "cmd": [0] * 7, "events": [{"id": None}]},
+             b'{"seq": 3, "cmd": [0,0,0,0,0,0,0], "ears": [NaN, NaN],'
+             b' "events": [{"id": 9, "type": "eyes", "mode": "blink", "max_interval": Infinity}]}')
+
+    rl.run()  # returns through the fake controller's KeyboardInterrupt, not an exception
+
+    assert len(seen) == 4
+    rl.network.source.close()
+
+
+def test_an_error_in_the_network_step_keeps_the_loop_running(monkeypatch, events):
+    config = network_config()
+    rl, seen = make_walk(monkeypatch, events, config, script=[[0.0] * 7] * 3)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(rl.network, "step", broken)
+    rl.run()
+
+    assert len(seen) == 3 and all(cmd[:3] == [0.0, 0.0, 0.0] for cmd in seen)
     rl.network.source.close()
