@@ -19,14 +19,14 @@ import random
 import threading
 import time
 
-from mini_bdx_runtime.mini_bdx_runtime.command_ramp import DecelRamp
-from mini_bdx_runtime.mini_bdx_runtime.network_commands import (
-    DEFAULT_PORT,
-    CommandArbiter,
-    NetworkCommandSource,
-)
 from tools.duck_vision.mjpeg import LatestFrame
 from tools.duck_vision.pi_stream import RobotState, make_server
+from tools.mpd_receipt.runtime_modules import command_ramp, network_commands
+
+DecelRamp = command_ramp.DecelRamp
+CommandArbiter = network_commands.CommandArbiter
+NetworkCommandSource = network_commands.NetworkCommandSource
+DEFAULT_PORT = network_commands.DEFAULT_PORT
 
 CONTROL_HZ = 50
 TELEMETRY_HZ = 10

@@ -91,6 +91,9 @@ class Spool:
         job["attempts"] += 1
         if error:
             job["errors"] = (job.get("errors") or [])[-4:] + [f"{time.strftime('%H:%M:%S')} {error}"]
+        if ok:
+            # The layout holds the 64x48 camera frame: once printed, keep only the numbers
+            job["layout"] = {"_meta": job["layout"].get("_meta", {})}
         with self.lock:
             target = self._path("done" if ok else "failed", number)
             self._write(target, job)

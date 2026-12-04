@@ -30,6 +30,7 @@ exec google-chrome \
   --no-first-run --no-default-browser-check --disable-session-crashed-bubble \
   --noerrdialogs --password-store=basic --disable-features=Translate \
   --autoplay-policy=no-user-gesture-required \
+  --simulate-outdated-no-au='Tue, 31 Dec 2099 23:59:59 GMT' \
   --ozone-platform=x11 \
   --window-position="$X,$Y" --window-size="$W,$H" \
   --kiosk --app="$URL"

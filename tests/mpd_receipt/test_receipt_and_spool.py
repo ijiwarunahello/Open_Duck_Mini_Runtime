@@ -125,6 +125,15 @@ def test_worker_retries_failed_automatically(tmp_path, monkeypatch):
     assert sp.state_of(1) == "done"
 
 
+def test_printed_jobs_keep_no_camera_frame(tmp_path):
+    sp = Spool(str(tmp_path))
+    layout = receipt.receipt_for(session(frames=[(45.0, make_frame(1.0, __import__("random").Random(0)))]), 5)
+    sp.enqueue(5, layout)
+    sp.finish(sp.next_job(), ok=True)
+    assert sp.load("done", 5)["layout"] == {"_meta": layout["_meta"]}
+    assert "base64" not in json.dumps(sp.load("done", 5))
+
+
 # ------------------------------------------------------------------ printers
 
 

@@ -61,7 +61,7 @@ class Booth:
         self.inbox: queue.Queue = queue.Queue()
         self.lock = threading.Lock()
         self.monitor = False
-        self.midi_input: MidiInput | None = None
+        self.midi_inputs: list[MidiInput] = []
         self.last_pad: dict | None = None
         self.last_pad_at = -1e9
         self.handoff: int | None = None
@@ -188,8 +188,10 @@ class Booth:
         summary = self.spool.summary()
         printer.update({"pending": summary["pending"], "failed": summary["failed"],
                         "printing": summary["printing"]})
-        if self.midi_input is not None:
-            midi = {"port": self.midi_input.port_name, "error": self.midi_input.error}
+        if self.midi_inputs:
+            ports = [m.port_name for m in self.midi_inputs if m.port_name]
+            errors = [m.error for m in self.midi_inputs if m.error]
+            midi = {"port": ", ".join(ports) or None, "error": " / ".join(errors) or None}
         else:
             midi = {"port": None, "error": "midi off"}
         midi.update({"count": self.midi_log.count, "recent": self.midi_log.recent()})
@@ -283,7 +285,7 @@ def main(argv=None) -> None:
     ap.add_argument("--duck", default="ducktronics.local", help="duck's host (walk loop UDP and pi_stream)")
     ap.add_argument("--duck-port", type=int, default=8093, help="walk loop's network_commands port")
     ap.add_argument("--pi", help="pi_stream base URL (default http://DUCK:8091)")
-    ap.add_argument("--midi-port", default="MPD218", help="MIDI input name (substring)")
+    ap.add_argument("--midi-port", default="MPD218", help="MIDI input names (substrings, comma separated)")
     ap.add_argument("--midi-map", default=os.path.join(HERE, "mpd218.json"))
     ap.add_argument("--serve", default="http://127.0.0.1:8095", help="phomemo serve URL ('' to skip)")
     ap.add_argument("--printer", default="phomemo", help="fallback: 'phomemo' (CLI), 'file:DIR' (no paper), or 'none'")
@@ -337,8 +339,10 @@ def main(argv=None) -> None:
         qr=args.qr,
         log=log,
     )
-    booth.midi_input = MidiInput(args.midi_port, booth.inbox, log=log)
-    booth.midi_input.start()
+    for name in [n.strip() for n in args.midi_port.split(",") if n.strip()]:
+        booth.midi_inputs.append(MidiInput(name, booth.inbox, log=log))
+    for m in booth.midi_inputs:
+        m.start()
     worker = PrintWorker(spool, printer, log=log, auto_retry_s=args.auto_retry)
     worker.start()
     stop = threading.Event()

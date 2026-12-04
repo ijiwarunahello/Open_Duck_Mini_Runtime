@@ -12,12 +12,12 @@ import math
 import random
 import time
 
-from mini_bdx_runtime.mini_bdx_runtime.network_commands import (
-    VISITOR_HEAD_RANGES,
-    VISITOR_MAX_FORWARD,
-    VISITOR_MAX_YAW_RATE,
-    VISITOR_PFF_RANGE,
-)
+from tools.mpd_receipt.runtime_modules import network_commands
+
+VISITOR_HEAD_RANGES = network_commands.VISITOR_HEAD_RANGES
+VISITOR_MAX_FORWARD = network_commands.VISITOR_MAX_FORWARD
+VISITOR_MAX_YAW_RATE = network_commands.VISITOR_MAX_YAW_RATE
+VISITOR_PFF_RANGE = network_commands.VISITOR_PFF_RANGE
 
 MOOD_HOLD_S = 8.0  # a mood falls back to neutral after this long
 PAD_COOLDOWN_S = 1.0  # the same pad does nothing again for this long

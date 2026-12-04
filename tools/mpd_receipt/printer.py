@@ -68,6 +68,8 @@ def normalize_status(raw: dict, via: str) -> dict:
     queue = pick("queue", "queue_length", "queued", default=None)
     if isinstance(queue, list):
         queue = len(queue)
+    elif isinstance(queue, dict):  # serve: {"pending": n, "done": n, "failed": n}
+        queue = queue.get("pending")
     battery = pick("battery", "battery_percent")
     return {
         "via": via,
