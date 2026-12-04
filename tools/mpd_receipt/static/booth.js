@@ -12,8 +12,12 @@ let last = null;
 let lanesDrawn = "";
 
 // ------------------------------------------------------------- duck's-eye dots
-// The server turns the frame upright (--camera-rotate, 90 by default): 64x48 becomes 48x64.
-// Landscape: 9 px dots (576x432). Upright: 7 px dots (336x448), centred in the same column.
+// The server turns the frame upright (--camera-rotate, 90 by default). One square dot per
+// camera pixel (at most 64 a side), as large as fits a 576x448 box, centred in the column:
+// the real camera's 64x64 -> 7 px dots (448x448), 64x48 -> 9 px (576x432), 48x64 -> 7 px (336x448).
+const EYE_BOX_W = 576;
+const EYE_BOX_H = 448;
+const EYE_MAX = 64;
 const eyeCanvas = $("eye");
 const eye = eyeCanvas.getContext("2d");
 const src = document.createElement("canvas");
@@ -22,20 +26,23 @@ const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 let frameOk = false;
 let grid = null; // {cols, rows, dot}
 
-function eyeGrid(upright) {
-  const g = upright ? { cols: 48, rows: 64, dot: 7 } : { cols: 64, rows: 48, dot: 9 };
-  if (!grid || grid.cols !== g.cols) {
-    grid = g;
-    src.width = g.cols; src.height = g.rows;
-    eyeCanvas.width = g.cols * g.dot; eyeCanvas.height = g.rows * g.dot;
-    eyeCanvas.classList.toggle("upright", upright);
+function eyeGrid(width, height) {
+  const scale = Math.min(1, EYE_MAX / Math.max(width, height, 1));
+  const cols = Math.max(1, Math.round(width * scale));
+  const rows = Math.max(1, Math.round(height * scale));
+  if (!grid || grid.cols !== cols || grid.rows !== rows) {
+    const dot = Math.max(2, Math.min(9, Math.floor(EYE_BOX_W / cols), Math.floor(EYE_BOX_H / rows)));
+    grid = { cols, rows, dot };
+    src.width = cols; src.height = rows;
+    eyeCanvas.width = cols * dot; eyeCanvas.height = rows * dot;
+    eyeCanvas.style.marginLeft = `${Math.max(0, Math.floor((EYE_BOX_W - cols * dot) / 2))}px`;
   }
   return grid;
 }
 
 function drawDots(img) {
-  const rot = last && last.camera_rotate != null ? last.camera_rotate : 90;
-  const { cols, rows, dot } = eyeGrid(img ? img.height > img.width : rot % 180 !== 0);
+  // Without a frame, keep the last grid (before any frame: the real camera's 64x64)
+  const { cols, rows, dot } = img ? eyeGrid(img.width, img.height) : (grid || eyeGrid(64, 64));
   eye.fillStyle = "#10131a";
   eye.fillRect(0, 0, eyeCanvas.width, eyeCanvas.height);
   if (img) {

@@ -23,7 +23,7 @@ CAMERA_ROTATIONS = (0, 90, 180, 270)
 
 def rotate_jpeg(jpeg: bytes, degrees: int) -> bytes:
     """Rotates a JPEG clockwise by 0/90/180/270 degrees (duck_vision's `rot` convention:
-    the camera is mounted sideways, so 90 turns the 64x48 frame into an upright 48x64)."""
+    the camera is mounted sideways, so 90 turns its frame (64x64 on the real duck) upright)."""
     if degrees % 360 == 0:
         return jpeg
     from PIL import Image

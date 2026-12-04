@@ -17,7 +17,6 @@ html, body {
 
 .eye { padding: 40px 0 0 48px; }
 #eye { border: 3px solid var(--sand); border-radius: 10px; display: block; background: #10131a; }
-#eye.upright { margin-left: 120px; } /* 336 px wide, centred where the 576 px landscape view sits */
 .cap { font-size: 28px; color: var(--sand); margin: 14px 0 0 4px; }
 .say { font-size: 72px; font-weight: 700; margin: 22px 0 0 4px; white-space: nowrap; }
 .say.small { font-size: 48px; margin-top: 34px; }

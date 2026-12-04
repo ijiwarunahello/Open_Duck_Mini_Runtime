@@ -3,7 +3,7 @@
 It receives the booth's UDP commands with the real network_commands.CommandArbiter (the
 same clipping, head speed limit, watchdog and event limits as the Runtime), ramps them like
 the walk loop, and serves pi_stream's /state.json, /frame.jpg and /stream.mjpg with
-made-up 64x48 frames.
+made-up 64x64 frames (the real camera sends 64x64, sideways).
 
     python -m tools.mpd_receipt.fake_runtime                       # head only
     python -m tools.mpd_receipt.fake_runtime --walk --script "pause@20-30,fall@40-45"
@@ -58,16 +58,17 @@ def scripted(script, t: float) -> tuple[bool, bool]:
 def make_frame(t: float, rng: random.Random) -> bytes:
     from PIL import Image, ImageDraw
 
-    # Drawn upright (48x64), then sent sideways (64x48) like the real camera, which is
-    # mounted on its side: the booth's --camera-rotate 90 turns it upright again.
-    img = Image.new("L", (48, 64), 30)
+    # Like the real camera: 64x64 (pi_stream asks rpicam-vid for 64x48, the MJPEG comes out
+    # square) and sideways, as the camera is mounted on its side. Drawn upright, then turned
+    # counterclockwise; the booth's --camera-rotate 90 turns it upright again.
+    img = Image.new("L", (64, 64), 30)
     d = ImageDraw.Draw(img)
-    x = 24 + 10 * math.sin(t * 0.7)
+    x = 32 + 14 * math.sin(t * 0.7)
     y = 26 + 6 * math.sin(t * 1.3)
     d.ellipse((x - 11, y - 13, x + 11, y + 13), fill=200)  # a visitor's head, roughly
     d.rectangle((x - 16, y + 12, x + 16, 64), fill=150)
     for _ in range(40):
-        img.putpixel((rng.randrange(48), rng.randrange(64)), rng.randrange(20, 90))
+        img.putpixel((rng.randrange(64), rng.randrange(64)), rng.randrange(20, 90))
     img = img.transpose(Image.Transpose.ROTATE_90)  # counterclockwise: the sideways mount
     buf = io.BytesIO()
     img.convert("RGB").save(buf, format="JPEG", quality=80)

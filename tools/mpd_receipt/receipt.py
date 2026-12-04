@@ -4,9 +4,9 @@ Same layout as the W57 sample (local/mpd-receipt-20261204/b-diary.json). Images 
 embedded as base64:// PNGs, so the layout is self-contained and can go to `phomemo serve`
 over HTTP or to `phomemo print --spec`. Only a serial number identifies the visitor.
 
-The duck's-eye picture is one 64x48 frame from pi_stream (never larger, never stored on
+The duck's-eye picture is one small frame from pi_stream (64x64 from the real camera; never larger, never stored on
 disk except inside the queued layout until it is printed), already turned upright by the
-link (--camera-rotate, 48x64 by default). Without the camera, the pet's face is drawn instead.
+link (--camera-rotate, 90 by default). Without the camera, the pet's face is drawn instead.
 """
 
 from __future__ import annotations
@@ -26,8 +26,9 @@ PAPER_W = 384
 MARGIN = 8
 GRAPH_W = PAPER_W - 2 * MARGIN
 GRAPH_H = 56
-EYE_W, EYE_H = 64, 48
-DOT = 5  # each camera pixel becomes a 4x4 dot on a 5x5 grid: 320x240
+EYE_W, EYE_H = 64, 48  # the pet face is drawn at this shape
+EYE_MAX = 64  # dots a side at most (the real camera sends 64x64, though pi_stream asks for 64x48)
+DOT = 5  # each camera pixel becomes a 4x4 dot on a 5x5 grid: 64 dots -> 320 px
 DEFAULT_QR = "https://github.com/apirrone/Open_Duck_Mini"
 BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 MOOD_DOING = {  # how the duck tells it: "とちゅうで びっくり して"
@@ -41,10 +42,17 @@ def png_source(img: Image.Image) -> str:
     return "base64://" + base64.b64encode(buf.getvalue()).decode()
 
 
+def eye_cells(width: int, height: int) -> tuple[int, int]:
+    """Dot grid for a picture: its own size, scaled down to fit EYE_MAX x EYE_MAX."""
+    scale = min(1.0, EYE_MAX / max(width, height, 1))
+    return max(1, round(width * scale)), max(1, round(height * scale))
+
+
 def dotify(gray: Image.Image, lit_is_black: bool, gain: float = 1.0) -> Image.Image:
-    """64x48 grayscale -> 320x240 1-bit with the 4x4 Bayer dots of the W57 sample.
-    An upright (rotated) 48x64 frame keeps its shape: 240x320."""
-    w, h = (EYE_H, EYE_W) if gray.height > gray.width else (EYE_W, EYE_H)
+    """Grayscale -> 1-bit with the 4x4 Bayer dots of the W57 sample, one dot per camera
+    pixel. The shape is kept: at most EYE_MAX cells a side (64x48 -> 320x240, an upright
+    48x64 -> 240x320, the real camera's 64x64 -> 320x320, a 256x192 drawing -> 320x240)."""
+    w, h = eye_cells(gray.width, gray.height)
     src = gray.convert("L").resize((w, h), Image.BOX)
     if gain != 1.0:
         src = src.point(lambda p: min(255, int(p * gain)))
@@ -156,7 +164,7 @@ def build_layout(session: Session, number: int, eye: Image.Image, qr: str = DEFA
         text(f"{stamp}  No.{number:04d}", 7, align="center"),
         {"type": "separator", "style": "solid"},
         {"type": "image", "source": png_source(eye), "align": "center",
-         "width": EYE_W * DOT if eye.width >= eye.height else EYE_H * DOT},  # upright: 240 wide, not stretched
+         "width": eye.width},  # printed at its own width: never stretched
         text(caption, 7, align="center"),
         {"type": "spacer", "height": 6},
         *[text(line, 9) for line in diary_lines(session)],
