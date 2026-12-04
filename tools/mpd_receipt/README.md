@@ -65,6 +65,7 @@ tools/mpd_receipt/kiosk.sh             # 2 枚目 (+1920+0) に全画面
 - `kiosk.sh` は Chrome を `/tmp/mpd-receipt-kiosk` の使い捨てプロファイルで開く。ユーザーの Chrome の設定は変えない。ssh からでも動く。位置は `KIOSK_X`/`KIOSK_Y` (既定 1920,0。`xrandr` で確かめる)。
 - 印刷は `--serve` (既定 `http://127.0.0.1:8095`、`phomemo serve`) を優先する。答えなければ `phomemo print --device` を、5 秒・15 秒あけて最大 3 回試す。`--printer file:DIR` で紙を使わずにリハーサルできる (DIR にレイアウト JSON と PNG)。
 - データは `--data-dir` (既定 `~/mpd_receipt`): `spool/`、`midi.jsonl`、`booth.log`。
+- カメラは横向きに付いているので、フレームを時計回りに `--camera-rotate` 度 (0/90/180/270、既定 90。duck_vision の `rot` と同じ) 回してから、画面とレシートに使う。90 と 270 では 64×48 が縦長の 48×64 になる (画面は 7 px の点で 336×448、レシートは 240×320 で、引き伸ばさない)。
 
 ### 画面と係のキー
 

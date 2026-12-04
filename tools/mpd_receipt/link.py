@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import socket
@@ -17,6 +18,22 @@ FALL_TILT_DEG = 55.0
 FALL_HOLD_S = 0.3
 UPRIGHT_TILT_DEG = 20.0
 UPRIGHT_HOLD_S = 1.0
+CAMERA_ROTATIONS = (0, 90, 180, 270)
+
+
+def rotate_jpeg(jpeg: bytes, degrees: int) -> bytes:
+    """Rotates a JPEG clockwise by 0/90/180/270 degrees (duck_vision's `rot` convention:
+    the camera is mounted sideways, so 90 turns the 64x48 frame into an upright 48x64)."""
+    if degrees % 360 == 0:
+        return jpeg
+    from PIL import Image
+
+    turn = {90: Image.Transpose.ROTATE_270, 180: Image.Transpose.ROTATE_180,
+            270: Image.Transpose.ROTATE_90}[degrees % 360]  # PIL turns counterclockwise
+    img = Image.open(io.BytesIO(jpeg))
+    buf = io.BytesIO()
+    img.convert("RGB").transpose(turn).save(buf, format="JPEG", quality=90)
+    return buf.getvalue()
 
 
 class CommandSender:
@@ -116,8 +133,12 @@ def read_duck(snapshot: dict, falls: FallDetector) -> dict:
 class DuckLink:
     """Polls pi_stream's /state.json and /stream.mjpg in the background."""
 
-    def __init__(self, pi_url: str, clock=time.monotonic):
+    def __init__(self, pi_url: str, clock=time.monotonic, rotate: int = 90):
+        if rotate % 360 not in CAMERA_ROTATIONS:
+            raise ValueError(f"camera rotation must be one of {CAMERA_ROTATIONS}, not {rotate}")
         self.pi_url = pi_url.rstrip("/")
+        self.rotate = rotate % 360
+        self._rotated = (None, None)  # (raw frame, rotated frame): rotate each frame once
         self.relay = StateRelay()
         self.frames = LatestFrame()
         self.falls = FallDetector(clock)
@@ -141,4 +162,11 @@ class DuckLink:
         age = self.frames.age()
         if frame is None or age is None or age > max_age_s:
             return None
-        return frame
+        raw, rotated = self._rotated
+        if raw is not frame:
+            try:
+                rotated = rotate_jpeg(frame, self.rotate)
+            except OSError:  # not a JPEG we can read: pass it on as it came
+                rotated = frame
+            self._rotated = (frame, rotated)
+        return rotated

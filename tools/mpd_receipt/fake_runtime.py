@@ -58,14 +58,17 @@ def scripted(script, t: float) -> tuple[bool, bool]:
 def make_frame(t: float, rng: random.Random) -> bytes:
     from PIL import Image, ImageDraw
 
-    img = Image.new("L", (64, 48), 30)
+    # Drawn upright (48x64), then sent sideways (64x48) like the real camera, which is
+    # mounted on its side: the booth's --camera-rotate 90 turns it upright again.
+    img = Image.new("L", (48, 64), 30)
     d = ImageDraw.Draw(img)
-    x = 32 + 18 * math.sin(t * 0.7)
-    y = 22 + 6 * math.sin(t * 1.3)
+    x = 24 + 10 * math.sin(t * 0.7)
+    y = 26 + 6 * math.sin(t * 1.3)
     d.ellipse((x - 11, y - 13, x + 11, y + 13), fill=200)  # a visitor's head, roughly
-    d.rectangle((x - 16, y + 12, x + 16, 48), fill=150)
+    d.rectangle((x - 16, y + 12, x + 16, 64), fill=150)
     for _ in range(40):
-        img.putpixel((rng.randrange(64), rng.randrange(48)), rng.randrange(20, 90))
+        img.putpixel((rng.randrange(48), rng.randrange(64)), rng.randrange(20, 90))
+    img = img.transpose(Image.Transpose.ROTATE_90)  # counterclockwise: the sideways mount
     buf = io.BytesIO()
     img.convert("RGB").save(buf, format="JPEG", quality=80)
     return buf.getvalue()

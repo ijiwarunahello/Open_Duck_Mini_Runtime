@@ -12,30 +12,46 @@ let last = null;
 let lanesDrawn = "";
 
 // ------------------------------------------------------------- duck's-eye dots
-const eye = $("eye").getContext("2d");
+// The server turns the frame upright (--camera-rotate, 90 by default): 64x48 becomes 48x64.
+// Landscape: 9 px dots (576x432). Upright: 7 px dots (336x448), centred in the same column.
+const eyeCanvas = $("eye");
+const eye = eyeCanvas.getContext("2d");
 const src = document.createElement("canvas");
-src.width = 64; src.height = 48;
 const srcCtx = src.getContext("2d", { willReadFrequently: true });
 const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 let frameOk = false;
+let grid = null; // {cols, rows, dot}
+
+function eyeGrid(upright) {
+  const g = upright ? { cols: 48, rows: 64, dot: 7 } : { cols: 64, rows: 48, dot: 9 };
+  if (!grid || grid.cols !== g.cols) {
+    grid = g;
+    src.width = g.cols; src.height = g.rows;
+    eyeCanvas.width = g.cols * g.dot; eyeCanvas.height = g.rows * g.dot;
+    eyeCanvas.classList.toggle("upright", upright);
+  }
+  return grid;
+}
 
 function drawDots(img) {
+  const rot = last && last.camera_rotate != null ? last.camera_rotate : 90;
+  const { cols, rows, dot } = eyeGrid(img ? img.height > img.width : rot % 180 !== 0);
   eye.fillStyle = "#10131a";
-  eye.fillRect(0, 0, 576, 432);
+  eye.fillRect(0, 0, eyeCanvas.width, eyeCanvas.height);
   if (img) {
-    srcCtx.drawImage(img, 0, 0, 64, 48);
+    srcCtx.drawImage(img, 0, 0, cols, rows);
   }
-  const d = img ? srcCtx.getImageData(0, 0, 64, 48).data : null;
-  for (let y = 0; y < 48; y++) {
-    for (let x = 0; x < 64; x++) {
+  const d = img ? srcCtx.getImageData(0, 0, cols, rows).data : null;
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
       let lit = false;
       if (d) {
-        const i = (y * 64 + x) * 4;
+        const i = (y * cols + x) * 4;
         const v = Math.min(255, (0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]) * 1.6);
         lit = v > (BAYER[y % 4][x % 4] + 0.5) * 16;
       }
       eye.fillStyle = lit ? "#f2d79a" : (d ? "#1f4a4c" : "#1a2230");
-      eye.fillRect(x * 9 + 1, y * 9 + 1, 7, 7);
+      eye.fillRect(x * dot + 1, y * dot + 1, dot - 2, dot - 2);
     }
   }
 }

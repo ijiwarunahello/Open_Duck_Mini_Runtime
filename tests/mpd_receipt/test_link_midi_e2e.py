@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import socket
@@ -6,6 +7,7 @@ import time
 import urllib.request
 
 import pytest
+from PIL import Image
 
 from tools.mpd_receipt.app import Booth, make_server
 from tools.mpd_receipt.experience import Experience
@@ -139,6 +141,10 @@ def test_play_spool_print_against_the_fake_runtime(tmp_path):
         executed = {e["type"] for e in duck.executed}
         assert {"gesture", "eyes"} <= executed
         assert booth.duck_link.frame() is not None
+        # the camera is mounted sideways: screen and receipt get the upright 48x64 frame
+        assert s["camera_rotate"] == 90
+        with urllib.request.urlopen(base + "/frame.jpg") as r:
+            assert Image.open(io.BytesIO(r.read())).size == (48, 64)
 
         deadline = time.time() + 8
         while spool.state_of(1) != "done" and time.time() < deadline:

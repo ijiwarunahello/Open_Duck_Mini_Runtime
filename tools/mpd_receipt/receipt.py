@@ -5,8 +5,8 @@ embedded as base64:// PNGs, so the layout is self-contained and can go to `phome
 over HTTP or to `phomemo print --spec`. Only a serial number identifies the visitor.
 
 The duck's-eye picture is one 64x48 frame from pi_stream (never larger, never stored on
-disk except inside the queued layout until it is printed). Without the camera, the pet's
-face is drawn instead.
+disk except inside the queued layout until it is printed), already turned upright by the
+link (--camera-rotate, 48x64 by default). Without the camera, the pet's face is drawn instead.
 """
 
 from __future__ import annotations
@@ -42,14 +42,16 @@ def png_source(img: Image.Image) -> str:
 
 
 def dotify(gray: Image.Image, lit_is_black: bool, gain: float = 1.0) -> Image.Image:
-    """64x48 grayscale -> 320x240 1-bit with the 4x4 Bayer dots of the W57 sample."""
-    src = gray.convert("L").resize((EYE_W, EYE_H), Image.BOX)
+    """64x48 grayscale -> 320x240 1-bit with the 4x4 Bayer dots of the W57 sample.
+    An upright (rotated) 48x64 frame keeps its shape: 240x320."""
+    w, h = (EYE_H, EYE_W) if gray.height > gray.width else (EYE_W, EYE_H)
+    src = gray.convert("L").resize((w, h), Image.BOX)
     if gain != 1.0:
         src = src.point(lambda p: min(255, int(p * gain)))
-    out = Image.new("1", (EYE_W * DOT, EYE_H * DOT), 1)
+    out = Image.new("1", (w * DOT, h * DOT), 1)
     draw = ImageDraw.Draw(out)
-    for y in range(EYE_H):
-        for x in range(EYE_W):
+    for y in range(h):
+        for x in range(w):
             threshold = (BAYER[y % 4][x % 4] + 0.5) * 16
             bright = src.getpixel((x, y)) > threshold
             if bright == lit_is_black:
@@ -153,7 +155,8 @@ def build_layout(session: Session, number: int, eye: Image.Image, qr: str = DEFA
         text("duck の にっき", 14, bold=True, align="center"),
         text(f"{stamp}  No.{number:04d}", 7, align="center"),
         {"type": "separator", "style": "solid"},
-        {"type": "image", "source": png_source(eye), "align": "center", "width": EYE_W * DOT},
+        {"type": "image", "source": png_source(eye), "align": "center",
+         "width": EYE_W * DOT if eye.width >= eye.height else EYE_H * DOT},  # upright: 240 wide, not stretched
         text(caption, 7, align="center"),
         {"type": "spacer", "height": 6},
         *[text(line, 9) for line in diary_lines(session)],
