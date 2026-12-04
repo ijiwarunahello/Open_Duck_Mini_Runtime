@@ -62,7 +62,17 @@ class DuckConfig:
             "phase_frequency_factor_offset", 0.0
         )
 
-        expression_features = self.json_config.get("expression_features", {})
+        # see network_commands.py. Visitor commands over UDP, off by default.
+        network_commands = self.json_config.get("network_commands", {})
+        self.network_commands = bool(network_commands.get("enabled", False))
+        self.network_commands_port = int(network_commands.get("port", 8093))
+        self.network_commands_max_head_rate = float(
+            network_commands.get("max_head_rate", 1.0)
+        )
+        if self.network_commands_max_head_rate <= 0:
+            raise ValueError("network_commands.max_head_rate must be > 0")
+
+        expression_features =self.json_config.get("expression_features", {})
 
         self.eyes = expression_features.get("eyes", False)
         self.projector = expression_features.get("projector", False)

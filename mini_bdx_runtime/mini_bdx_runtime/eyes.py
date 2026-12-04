@@ -41,6 +41,18 @@ class Eyes:
         self._wake.set()
         return self.mode
 
+    def set_mode(self, mode, min_interval=None, max_interval=None):
+        # Network events (network_commands.py) pick the mode and the blink interval.
+        if mode not in MODES:
+            raise ValueError(f"unknown eye mode: {mode}")
+        if min_interval is not None and max_interval is not None:
+            low, high = sorted((float(min_interval), float(max_interval)))
+            self.min_interval = max(0.2, low)
+            self.max_interval = max(self.min_interval, high)
+        self.mode = mode
+        self._wake.set()
+        return self.mode
+
     def run(self):
         try:
             while not self._stop_event.is_set():

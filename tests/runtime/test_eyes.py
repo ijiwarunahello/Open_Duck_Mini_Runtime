@@ -109,3 +109,18 @@ def test_stop_returns_quickly_and_turns_off(eyes_module):
     eyes.stop()
     assert time.time() - t < 0.5
     assert dark(eyes)
+
+
+def test_set_mode_picks_mode_and_blink_interval(eyes_module):
+    eyes = eyes_module.Eyes(blink_duration=0.01, min_interval=0.02, max_interval=0.03)
+    try:
+        assert eyes.set_mode("on") == "on"
+        assert wait_until(lambda: lit(eyes))
+        assert eyes.set_mode("off") == "off"
+        assert wait_until(lambda: dark(eyes))
+        eyes.set_mode("blink", 4.0, 1.0)
+        assert (eyes.min_interval, eyes.max_interval) == (1.0, 4.0)
+        with pytest.raises(ValueError):
+            eyes.set_mode("disco")
+    finally:
+        eyes.stop()

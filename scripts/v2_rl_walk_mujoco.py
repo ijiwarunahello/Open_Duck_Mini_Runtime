@@ -99,6 +99,29 @@ class RLWalk:
         if self.commands:
             self.xbox_controller = XBoxController(self.command_freq)
 
+        # Visitor commands over UDP (network_commands.py), off unless duck_config enables
+        # it. Opened before torque so that a busy port stops the script with the servos off.
+        self.network = None
+        if getattr(self.duck_config, "network_commands", False):
+            from mini_bdx_runtime.network_commands import (
+                CommandArbiter,
+                NetworkCommandSource,
+            )
+
+            self.network = CommandArbiter(
+                NetworkCommandSource(port=self.duck_config.network_commands_port),
+                max_head_rate=self.duck_config.network_commands_max_head_rate,
+            )
+            if self.commands:
+                # Y already switches the sticks between walking and the head. With
+                # visitors, the same switch grants them walking, and both start on the head.
+                self.xbox_controller.head_control_mode = True
+            print(
+                f"Network commands: UDP {self.duck_config.network_commands_port}"
+                " (head only; Y on the controller allows walking)"
+            )
+        self.network_status = {}
+
         self.hwi = HWI(self.duck_config, serial_port)
 
         self.start()
@@ -222,6 +245,55 @@ class RLWalk:
 
         return freq
 
+    def apply_network_commands(self, left_trigger, right_trigger):
+        """Mix in the visitor's commands (network_commands.py). Called once per cycle."""
+        buttons = self.buttons if self.commands else None
+        if self.commands:
+            # Walking follows the controller's stick mode (Y), never the network
+            walk = not self.xbox_controller.head_control_mode
+            if walk != self.network.walk_allowed:
+                self.network.walk_allowed = walk
+                print(f"Visitor walking {'allowed' if walk else 'off (head only)'}")
+        gamepad_cmd = [float(c) for c in self.last_commands] if self.commands else [0.0] * 7
+        if self.network.walk_allowed:
+            # In walk mode the controller keeps its last head values; a stick held while
+            # pressing Y would otherwise count as the operator driving, forever.
+            gamepad_cmd[3:] = [0.0] * 4
+        out =self.network.step(gamepad_cmd, left_trigger, right_trigger, buttons)
+        self.last_commands = out["cmd"]
+        if out["pff"] is not None:
+            if not (buttons is not None and buttons.LB.is_pressed):
+                self.phase_frequency_factor = out["pff"]
+        elif not self.commands:
+            self.phase_frequency_factor = 1.0
+        if out["ears"] is not None and self.duck_config.antennas:
+            self.antennas.set_position_left(out["ears"][0])
+            self.antennas.set_position_right(out["ears"][1])
+        for event in out["events"]:
+            self.run_network_event(event)
+        self.network_status = {
+            "source": out["source"],
+            "walk_allowed": self.network.walk_allowed,
+            "events": list(self.network.recent_events),
+        }
+
+    def run_network_event(self, event):
+        kind = event.get("type")
+        try:
+            if kind == "eyes" and self.duck_config.eyes:
+                self.eyes.set_mode(
+                    event.get("mode", "blink"),
+                    event.get("min_interval"),
+                    event.get("max_interval"),
+                )
+            elif kind == "projector" and self.duck_config.projector:
+                self.projector.switch()
+            elif kind == "sound" and self.duck_config.speaker:
+                self.sounds.play_random_sound()
+            # "gesture" moves the head through the command itself; it is only reported.
+        except Exception as e:  # a bad event must not stop the walk loop
+            print(f"Network event {event} failed: {e}")
+
     def run(self):
         i = 0
         try:
@@ -276,12 +348,17 @@ class RLWalk:
                         else:
                             print("UNPAUSE")
 
+                if self.network is not None:
+                    self.apply_network_commands(left_trigger, right_trigger)
+
                 if self.telemetry is not None and self.telemetry.due():
                     # While paused the policy does not read the IMU, so taking a sample is
                     # safe; while walking, reuse the policy's last sample (get_data()
                     # consumes the queue and would steal it from the policy).
                     imu_data = self.imu.get_data() if self.paused else self.imu.last_imu_data
-                    self.telemetry.send(self.paused, self.last_commands, imu_data)
+                    self.telemetry.send(
+                        self.paused, self.last_commands, imu_data, self.network_status
+                    )
 
                 if self.paused:
                     time.sleep(0.1)
