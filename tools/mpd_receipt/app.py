@@ -23,7 +23,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from tools.mpd_receipt import receipt
-from tools.mpd_receipt.experience import Experience
+from tools.mpd_receipt.experience import PLAY_S, Experience
 from tools.mpd_receipt.link import CommandSender, DuckLink
 from tools.mpd_receipt.midi import MidiInput, MidiLog, MidiMap
 from tools.mpd_receipt.mood import LANES, PAD_ROWS, PADS, MoodEngine
@@ -299,7 +299,7 @@ def main(argv=None) -> None:
     ap.add_argument("--qr", default=receipt.DEFAULT_QR)
     ap.add_argument("--camera-rotate", type=int, default=90, choices=(0, 90, 180, 270),
                     help="turn the camera frame clockwise (the camera is mounted sideways; as duck_vision's rot)")
-    ap.add_argument("--play-seconds", type=float, default=90.0)
+    ap.add_argument("--play-seconds", type=float, default=PLAY_S)
     ap.add_argument("--idle-end-seconds", type=float, default=10.0)
     ap.add_argument("--port", type=int, default=8094)
     ap.add_argument("--host", default="127.0.0.1")

@@ -120,7 +120,7 @@ function drawScore(s) {
     svg.innerHTML = `<g>${g}</g><g id="dots"></g>`;
     lanesDrawn = key;
   }
-  const span = s.play_s || 90;
+  const span = s.play_s || 60;
   let dots = "";
   for (const [t, lane, ok] of s.hits) {
     const x = Math.min(LANE_X, (t / span) * LANE_X);

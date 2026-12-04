@@ -18,10 +18,10 @@ from tools.mpd_receipt.spool import PrintWorker, Spool
 
 def session(**kw):
     s = Session(started_wall=1764826320.0)  # 2025-12-04 14:32 JST
-    s.hits = [(1.0 + i, i % 7, "", True) for i in range(59)]
-    s.energy = [(i * 0.25, 0.3 + 0.5 * ((i // 40) % 2)) for i in range(360)]
-    s.moods = [(1.0, "happy"), (30.0, "surprised"), (50.0, None), (70.0, "sleepy")]
-    s.duration_s = 90.0
+    s.hits = [(1.0 + i * 0.95, i % 7, "", True) for i in range(59)]
+    s.energy = [(i * 0.25, 0.3 + 0.5 * ((i // 40) % 2)) for i in range(240)]
+    s.moods = [(1.0, "happy"), (20.0, "surprised"), (33.0, None), (47.0, "sleepy")]
+    s.duration_s = 60.0  # the default play (experience.PLAY_S)
     s.dist_m = 5.19
     for k, v in kw.items():
         setattr(s, k, v)

@@ -19,7 +19,7 @@ import time
 
 from PIL import Image, ImageDraw
 
-from tools.mpd_receipt.experience import Session
+from tools.mpd_receipt.experience import PLAY_S, Session
 from tools.mpd_receipt.mood import GESTURE_LABELS, MOOD_LABELS
 
 PAPER_W = 384
@@ -213,11 +213,11 @@ if __name__ == "__main__":  # python -m tools.mpd_receipt.receipt > b.json: a sa
     rng = random.Random(7)
     s = Session(started_wall=time.time())
     t = 0.8
-    while t < 90:
+    while t < PLAY_S:
         s.hits.append((round(t, 2), rng.randrange(7), "", True))
         s.energy.append((round(t, 2), rng.uniform(0.2, 1.0)))
         t += rng.uniform(0.6, 2.6)
-    s.moods = [(1, "happy"), (30, "surprised"), (70, "sleepy")]
-    s.duration_s = 90
+    s.moods = [(1, "happy"), (20, "surprised"), (45, "sleepy")]
+    s.duration_s = PLAY_S
     s.dist_m = 0.0
     print(json.dumps(printable(receipt_for(s, 42)), ensure_ascii=False))
