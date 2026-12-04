@@ -248,7 +248,8 @@ class RLWalk:
     def apply_network_commands(self, left_trigger, right_trigger):
         """Mix in the visitor's commands (network_commands.py). Called once per cycle."""
         buttons = self.buttons if self.commands else None
-        # Without a controller nobody can pause the duck: visitors keep the head only
+        # Without a controller (--no-commands) nobody can pause the duck: the network is
+        # ignored entirely, head included
         operator_present = False
         if self.commands:
             operator_present = bool(self.xbox_controller.operator_present())
@@ -272,7 +273,7 @@ class RLWalk:
             left_trigger,
             right_trigger,
             buttons,
-            operator_present=operator_present or not self.commands,
+            operator_present=operator_present,
         )
         self.last_commands = out["cmd"]
         if out["pff"] is not None:

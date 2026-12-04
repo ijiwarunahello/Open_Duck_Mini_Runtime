@@ -116,7 +116,7 @@ def install_fakes(monkeypatch, events, config):
     return FakeController
 
 
-def make_walk(monkeypatch, events, config=None, script=(), present=(), held=()):
+def make_walk(monkeypatch, events, config=None, script=(), present=(), held=(), commands=True):
     controller = install_fakes(monkeypatch, events, config or {})
     controller.script = list(script)
     controller.present = list(present)
@@ -125,10 +125,12 @@ def make_walk(monkeypatch, events, config=None, script=(), present=(), held=()):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module.time, "sleep", lambda s: None)
-    rl = module.RLWalk("model.onnx", commands=True)
+    rl = module.RLWalk("model.onnx", commands=commands)
     seen = []
 
     def get_obs():
+        if not commands and len(seen) >= len(script):
+            raise KeyboardInterrupt  # no controller to end the run: stop after len(script) cycles
         seen.append(list(rl.last_commands))
         return None  # the loop skips the policy
 
@@ -290,4 +292,23 @@ def test_an_error_in_the_network_step_keeps_the_loop_running(monkeypatch, events
     rl.run()
 
     assert len(seen) == 3 and all(cmd[:3] == [0.0, 0.0, 0.0] for cmd in seen)
+    rl.network.source.close()
+
+
+def test_without_a_controller_the_network_is_ignored_entirely(monkeypatch, events):
+    """--no-commands: nobody can pause, so not even the head follows the visitor."""
+    config = network_config(eyes=True)
+    rl, seen = make_walk(monkeypatch, events, config, script=[None] * 4, commands=False)
+    send_udp(config["network_commands_port"],
+             {"seq": 1, "cmd": [0.08, 0, 0.4, 0, 0.05, 0.2, 0.1], "pff": 1.15, "ears": [1.0, 0.0],
+              "events": [{"id": 1, "type": "eyes", "mode": "on"}]})
+
+    rl.run()
+
+    assert len(seen) == 4 and all(cmd == [0.0] * 7 for cmd in seen)
+    assert rl.network.source.last_seq == 1  # received, then ignored
+    assert rl.network_status["source"] == "no_operator"
+    assert rl.network.walk_allowed is False
+    assert rl.phase_frequency_factor == 1.0
+    assert ("eyes", "on") not in events
     rl.network.source.close()
