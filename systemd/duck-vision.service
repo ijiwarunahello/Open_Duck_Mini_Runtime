@@ -1,0 +1,24 @@
+# Camera stream and telemetry relay for the booth display (tools/duck_vision/pi_stream.py,
+# fork addition).
+#
+# Serves the 64x48 camera on :8091 (/stream.mjpg, /frame.jpg) and relays the walk
+# script's telemetry from UDP 127.0.0.1:8092 as /state.json. It does not touch the
+# servos, so unlike duck-walk it starts at boot and restarts by itself when it ends.
+#
+# Paths assume the user `duck` and the repository at ~/Open_Duck_Mini_Runtime.
+# The system python3 is enough (standard library only). Override with
+# `sudo systemctl edit duck-vision` if yours differ.
+
+[Unit]
+Description=Duck vision camera stream (pi_stream)
+
+[Service]
+Type=simple
+User=duck
+WorkingDirectory=/home/duck/Open_Duck_Mini_Runtime
+ExecStart=/usr/bin/python3 -u -m tools.duck_vision.pi_stream
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
