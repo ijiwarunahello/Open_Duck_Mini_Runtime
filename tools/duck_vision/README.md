@@ -21,6 +21,21 @@ python3 -m tools.duck_vision.pi_stream
 - カメラを使っている間は bench GUI の「撮る」(`rpicam-still`) は使えない。
 - 確認: Mac から `curl -o x.jpg http://ducktronics.local:8091/frame.jpg`
 
+### 起動時に立ち上げる (systemd)
+
+`systemd/duck-vision.service` は pi_stream を起動時に立ち上げ、止まっても 3 秒後に立ち上げ直す (サーボには触らないので duck-walk と違って自動で戻してよい)。手で起動した pi_stream が動いていたら先に止める (8091 と 8092 を取り合う)。
+
+```sh
+cd ~/Open_Duck_Mini_Runtime
+sudo cp systemd/duck-vision.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now duck-vision
+journalctl -u duck-vision -f
+```
+
+- 止める: `sudo systemctl stop duck-vision` (bench GUI で `rpicam-still` を使うとき)。起動時に立ち上げない: `sudo systemctl disable duck-vision`
+- パスや引数を変える: `sudo systemctl edit duck-vision`
+
 ## Mac
 
 ```sh
