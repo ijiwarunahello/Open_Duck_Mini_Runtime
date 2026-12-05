@@ -5,6 +5,7 @@
     "imu_accel_bias": [0.0, 0.0, 0.0],
     "phase_frequency_factor_offset": 0.0,
     "command_decel_time": 0.4,
+    "command_accel_time": 0.0,
     "network_commands": {
         "enabled": false,
         "port": 8093,

@@ -142,7 +142,9 @@ class RLWalk:
 
         self.last_commands = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         self.command_ramp = DecelRamp(
-            self.duck_config.command_decel_time, 1 / self.control_freq
+            self.duck_config.command_decel_time,
+            1 / self.control_freq,
+            accel_time=getattr(self.duck_config, "command_accel_time", 0.0),
         )
 
         self.paused = self.duck_config.start_paused
