@@ -128,3 +128,22 @@ def test_stand_leaves_out_the_stop_swing_and_falls():
     assert seg["pitch"]["max"] == pytest.approx(3.0)
     fallen = [rec(i * DT, 0, 0, 80.0) for i in range(200)]
     assert report.stand_segments(fallen) == []
+
+
+def test_falls_are_listed_once_with_the_stick_at_the_onset():
+    walk = [rec(i * DT, 0.15, 0.15, 2.0) for i in range(100)]  # 2 s at full speed
+    lean = [rec(2 + i * DT, 0.15, 0.15, 2.0 + i * 4.0) for i in range(25)]  # leans back while pushed
+    down = [rec(2.5 + i * DT, 0.0, 0.0, 100.0) for i in range(50)]  # on its back
+    rock = [rec(3.5 + i * DT, 0.0, 0.0, 20.0) for i in range(25)]  # rocks below 35 briefly
+    again = [rec(4.0 + i * DT, 0.0, 0.0, 90.0) for i in range(50)]  # same fall
+    (f,) = report.fall_list(report.smooth(walk + lean + down + rock + again))
+    assert f["side"] == "backward" and f["walking"] is True
+    assert f["stick"] == 0.15 and f["seconds"] > 2.0
+
+
+def test_fall_after_release_reports_the_delay():
+    walk = [rec(i * DT, 0.15, 0.15, 2.0) for i in range(100)]
+    stand = [rec(2 + i * DT, 0.0, 0.0, 2.0) for i in range(15)]  # 0.3 s after release
+    down = [rec(2.3 + i * DT, 0.0, 0.0, 100.0) for i in range(50)]
+    (f,) = report.fall_list(report.smooth(walk + stand + down))
+    assert f["walking"] is False and 0.25 < f["since_stick"] < 0.4

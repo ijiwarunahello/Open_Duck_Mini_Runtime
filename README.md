@@ -168,7 +168,8 @@ To run the walk without a controller, add `--no-commands`. The commands then sta
 
 - standing: stretches of at least 2 s with all walk commands zero, from 2 s after the last move and upright only, walking and paused apart (mean, min, max of `pitch_body`);
 - stops: each release of the forward/backward stick (from beyond 0.03 m/s to below 0.01), forward or backward, with the largest backward and forward tilt from -0.5 to +2 s around it;
-- a fall is a tilt beyond 35° in any direction within that window. It is an estimate from the IMU only.
+- tilts are a moving median over ±0.1 s (foot impacts make single accelerometer samples read 40° or more while walking). A fall is a median tilt beyond 35° held for 0.3 s; it is an estimate from the IMU only;
+- falls: each fall once (stretches less than 3 s apart are one), with the forward stick at the onset and 1 s before and how long after the last push it began, so a fall while walking is not mistaken for a fall after stopping.
 
 ## Find the joints offsets
 

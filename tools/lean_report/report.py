@@ -29,6 +29,7 @@ import statistics
 
 FALL_DEG = 35.0
 FALL_HOLD_S = 0.3
+FALL_MERGE_S = 3.0  # tilt beyond FALL_DEG again within this many seconds: the same fall
 SMOOTH_S = 0.1
 STAND_CMD = 0.005
 STAND_MIN_S = 2.0
@@ -204,6 +205,53 @@ def stop_events(records):
     return events
 
 
+def fall_list(records, merge_s=FALL_MERGE_S):
+    """Each physical fall once: smoothed tilt beyond FALL_DEG held for FALL_HOLD_S.
+
+    Stretches closer than merge_s are one fall (the duck rocking on its back, being
+    picked up). For each: the walk stick at the onset and 1 s before, and how long
+    after the last forward/backward stick it began (0 = the stick was still pushed)."""
+    spans = []
+    start = None
+    for i, r in enumerate(records):
+        over = abs(pitch(r)) >= FALL_DEG or abs(roll(r)) >= FALL_DEG
+        if over and start is None:
+            start = i
+        if start is not None and (not over or i == len(records) - 1):
+            end = i if over else i - 1
+            if records[end]["t"] - records[start]["t"] >= FALL_HOLD_S:
+                if spans and records[start]["t"] - records[spans[-1][1]]["t"] < merge_s:
+                    spans[-1] = (spans[-1][0], end)
+                else:
+                    spans.append((start, end))
+            start = None
+    falls = []
+    for a, b in spans:
+        onset = records[a]
+        # The axis that crossed first: on its back the roll angle is meaningless
+        # (Z is near zero), so the worst sample would often say "side".
+        side = (
+            "side" if abs(pitch(onset)) < FALL_DEG
+            else "backward" if pitch(onset) > 0 else "forward"
+        )
+        before = [r for r in records[:a] if onset["t"] - r["t"] <= 1.0]
+        pushed = [r for r in records[: a + 1] if abs(cmd_in(r)[0]) > MOVE_VX]
+        since = onset["t"] - pushed[-1]["t"] if pushed else None
+        falls.append(
+            {
+                "t": onset["t"],
+                "side": side,
+                "seconds": records[b]["t"] - onset["t"],
+                "stick": cmd_in(onset)[0],
+                "stick_1s": cmd_in(before[0])[0] if before else float("nan"),
+                "since_stick": since,
+                "walking": since is not None and since <= 2 / 50,
+                "lean_1s": pitch(before[0]) if before else float("nan"),
+            }
+        )
+    return falls
+
+
 def analyse(path):
     records = load(path)
     return {
@@ -213,6 +261,7 @@ def analyse(path):
         "rate_hz": walk_rate(records),
         "stands": stand_segments(records),
         "stops": stop_events(records),
+        "falls": fall_list(records),
     }
 
 
@@ -274,8 +323,8 @@ def markdown(runs, note=""):
         "",
         "## Runs",
         "",
-        "| run | walk Hz | stand mean (min..max) | paused mean | fwd stops / falls | back stops / falls | worst back lean at stop |",
-        "|---|---|---|---|---|---|---|",
+        "| run | walk Hz | stand mean (min..max) | paused mean | fwd stops / falls | back stops / falls | worst back lean at stop | falls (stick pushed) |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for run in runs:
         s = summary(run)
@@ -290,7 +339,8 @@ def markdown(runs, note=""):
             f"| {f1(stand['mean']) + ' (' + f1(stand['min']) + '..' + f1(stand['max']) + ')' if stand else '-'} "
             f"| {f1(paused['mean']) if paused else '-'} "
             f"| {s['forward']['stops']} / {s['forward']['falls']} "
-            f"| {s['backward']['stops']} / {s['backward']['falls']} | {f1(worst)} |"
+            f"| {s['backward']['stops']} / {s['backward']['falls']} | {f1(worst)} "
+            f"| {len(run.get('falls', []))} ({sum(f['walking'] for f in run.get('falls', []))}) |"
         )
     lines += ["", "## Standing stretches", "", "| run | start | seconds | state | pitch mean | min | max | roll mean |", "|---|---|---|---|---|---|---|---|"]
     for run in runs:
@@ -298,6 +348,24 @@ def markdown(runs, note=""):
             lines.append(
                 f"| {run['name']} | {clock(seg['start'])} | {seg['end'] - seg['start']:.1f} | {seg['kind']} "
                 f"| {f1(seg['pitch']['mean'])} | {f1(seg['pitch']['min'])} | {f1(seg['pitch']['max'])} | {f1(seg['roll']['mean'])} |"
+            )
+    lines += [
+        "",
+        "## Falls",
+        "",
+        "Each fall once. stick = forward command (m/s) at the onset and 1 s before; "
+        "after stick = seconds since the stick was last pushed (0 = still pushed).",
+        "",
+        "| run | onset | side | seconds | stick 1 s before | stick at onset | after stick | lean 1 s before |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for run in runs:
+        for f in run.get("falls", []):
+            lines.append(
+                f"| {run['name']} | {clock(f['t'])} | {f['side']} | {f['seconds']:.1f} "
+                f"| {f['stick_1s']:+.3f} | {f['stick']:+.3f} "
+                f"| {'0 (pushed)' if f['walking'] else ('-' if f['since_stick'] is None else format(f['since_stick'], '.2f'))} "
+                f"| {f1(f['lean_1s'])} |"
             )
     lines += ["", "## Stops", "", "| run | time | direction | lean before | max back | max forward | max roll | fell | paused after |", "|---|---|---|---|---|---|---|---|---|"]
     for run in runs:
