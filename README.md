@@ -160,6 +160,16 @@ The policy expects the IMU frame X forward, Y left, Z up. Standing still, the ac
 
 To run the walk without a controller, add `--no-commands`. The commands then stay at zero and the duck stands in place.
 
+### Record the lean (fork addition)
+
+`--lean_log PATH` (default: `$DUCK_LEAN_LOG`, off when unset) writes one JSON line per walk cycle (50 Hz; 10 Hz while paused): the walk commands before (`cmd_in`) and after (`cmd`) the deceleration ramp, and the tilt in degrees. `pitch` is positive when the duck leans backward and `roll` when it leans to its right; `pitch_body` / `roll_body` remove `imu_accel_bias` again, so runs with a different bias compare directly. A directory gets one dated file per start (`lean-YYYYmmdd-HHMMSS.jsonl`); a path ending in `.jsonl` is used as is. Under systemd, add a drop-in with `Environment=DUCK_LEAN_LOG=/home/duck/lean_logs`.
+
+`python -m tools.lean_report LOG_OR_DIR... --out DIR [--note "floor: rug"]` turns the files into `lean_report.md` and a single `lean_report.html` (SVG lines), one row per file:
+
+- standing: stretches of at least 2 s with all walk commands zero, from 2 s after the last move and upright only, walking and paused apart (mean, min, max of `pitch_body`);
+- stops: each release of the forward/backward stick (from beyond 0.03 m/s to below 0.01), forward or backward, with the largest backward and forward tilt from -0.5 to +2 s around it;
+- a fall is a tilt beyond 35° in any direction within that window. It is an estimate from the IMU only.
+
 ## Find the joints offsets
 
 This script will guide you through finding the joints offsets of your robot that you can then write in your `duck_config.json`
