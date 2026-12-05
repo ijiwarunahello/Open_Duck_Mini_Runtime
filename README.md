@@ -158,6 +158,11 @@ The policy expects the IMU frame X forward, Y left, Z up. Standing still, the ac
 - If Z is right but X and Y both have the wrong sign, set `imu_flip_xy` to `true`.
 - `imu_accel_bias` (`[x, y, z]`, m/s²) is added to the accelerometer. If the duck keeps falling backward, a positive X (for example `0.5`, about 3°) makes it lean forward.
 
+### Walk command ramps (fork addition)
+
+- `command_decel_time` (seconds, default `0.4`): when the stick is released or pulled back, a full-scale walk command takes this long to reach zero. `0` turns it off.
+- `command_accel_time` (seconds, default `0`, off): when the stick is pushed, a walk command takes this long to go from zero to full scale (0.15 m/s forward). Try it if the duck leans backward and falls when it speeds up, for example `0.5`. A reversal still stops first (`command_decel_time`), then speeds up the other way on this ramp.
+
 To run the walk without a controller, add `--no-commands`. The commands then stay at zero and the duck stands in place.
 
 ## Find the joints offsets
