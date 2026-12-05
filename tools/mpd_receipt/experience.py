@@ -1,4 +1,4 @@
-"""One visitor's turn: idle -> play (90 s, or 10 s without input) -> print -> idle.
+"""One visitor's turn: idle -> play (60 s, or 10 s without input) -> print -> idle.
 
 The record of the play (hits, mood energy, estimated distance, a duck's-eye frame) is what
 the receipt is drawn from. While the duck is paused or fallen the play goes on, degraded:
@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
-PLAY_S = 90.0
+PLAY_S = 60.0
 IDLE_END_S = 10.0
 LAST_NOTICE_S = 10.0
 HANDOFF_S = 8.0

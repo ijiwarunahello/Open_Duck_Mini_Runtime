@@ -126,7 +126,7 @@ def hit(lane=0, accepted=True, kind="mood", key="happy"):
 DUCK_OK = {"status": "ok", "cmd": [0.05, 0, 0, 0, 0, 0, 0], "walk_allowed": True}
 
 
-def test_play_starts_on_a_pad_and_ends_after_90_s(clock):
+def test_play_starts_on_a_pad_and_ends_after_60_s(clock):
     e = Experience(clock=clock, wall=lambda: 0.0)
     e.input(None)  # a knob alone does not start
     assert e.state == "idle"
@@ -134,7 +134,7 @@ def test_play_starts_on_a_pad_and_ends_after_90_s(clock):
     assert e.state == "play"
     notified = False
     finished = None
-    for _ in range(90 * 4):
+    for _ in range(60 * 4 + 4):
         clock.t += 0.25
         if int(clock.t * 4) % 20 == 0:
             e.input(hit(4, kind="gesture", key="nod"))
@@ -145,8 +145,8 @@ def test_play_starts_on_a_pad_and_ends_after_90_s(clock):
             break
     assert notified
     assert finished is not None and finished.ended_by == "time"
-    assert finished.duration_s == 90.0
-    assert finished.dist_m == pytest.approx(0.05 * 90, rel=0.02)  # integrated command
+    assert finished.duration_s == 60.0
+    assert finished.dist_m == pytest.approx(0.05 * 60, rel=0.02)  # integrated command
     assert finished.gestures["nod"] > 10
     assert e.state == "print"
     clock.t += 8.1
