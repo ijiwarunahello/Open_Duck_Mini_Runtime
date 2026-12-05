@@ -78,10 +78,33 @@ def test_small_stick_wobble_and_paused_release_are_not_stops():
 
 
 def test_side_fall_counts():
-    recs, _, _ = walk_then_stop(0.0, 0.15, 1.0, 2.5, peak=0.0)
-    recs[-30]["roll_body"] = -50.0
-    (e,) = report.stop_events(recs)
+    recs, release, _ = walk_then_stop(0.0, 0.15, 1.0, 2.5, peak=0.0)
+    for r in recs:
+        if release + 0.5 <= r["t"] <= release + 1.2:
+            r["roll_body"] = -50.0  # lying on its left side for 0.7 s
+    (e,) = report.stop_events(report.smooth(recs))
     assert e["fell"] and e["fall_side"] == "side"
+
+
+def test_walking_impact_spikes_are_not_falls():
+    """Real log 13:15:02: single samples at +-36..45 deg while |acc| was 4..6 m/s2."""
+    recs, release, _ = walk_then_stop(0.0, 0.15, 2.0, 2.5, peak=5.0)
+    for i, r in enumerate(recs):
+        if release - 0.4 <= r["t"] <= release + 1.0 and i % 6 == 0:
+            r["pitch_body"] = 45.0 if i % 12 == 0 else -40.0
+            r["roll_body"] = 50.0
+    (e,) = report.stop_events(report.smooth(recs))
+    assert not e["fell"]
+    assert e["max_back"] < 15  # the median keeps the swing (3 + 5), not the spikes
+
+
+def test_held_backward_fall_counts_after_smoothing():
+    recs, release, _ = walk_then_stop(0.0, 0.15, 2.0, 2.5, peak=0.0)
+    for r in recs:
+        if r["t"] >= release + 0.3:
+            r["pitch_body"] = 100.0  # on its back, as at 13:15:05 in the real log
+    (e,) = report.stop_events(report.smooth(recs))
+    assert e["fell"] and e["fall_side"] == "backward"
 
 
 def test_cli_writes_markdown_and_html_per_run(tmp_path):

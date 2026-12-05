@@ -12,8 +12,11 @@ with SVG lines:
   WINDOW[0] to WINDOW[1] seconds around it and whether the duck fell.
 
 Tilt is `pitch_body` (positive = leaning backward, accelerometer bias removed) so
-runs with a different imu_accel_bias compare directly. A fall is a tilt beyond
-FALL_DEG in any direction. Standard library only.
+runs with a different imu_accel_bias compare directly. While walking, foot impacts
+swing the accelerometer between about 0.4 g and 2.5 g, so a single sample can read
+40 degrees without the duck tilting: every tilt here is first smoothed with a moving
+median over +-SMOOTH_S seconds, and a fall is a smoothed tilt beyond FALL_DEG in any
+direction held for at least FALL_HOLD_S seconds. Standard library only.
 """
 
 import argparse
@@ -25,6 +28,8 @@ import os
 import statistics
 
 FALL_DEG = 35.0
+FALL_HOLD_S = 0.3
+SMOOTH_S = 0.1
 STAND_CMD = 0.005
 STAND_MIN_S = 2.0
 MOVE_VX = 0.03
@@ -60,7 +65,46 @@ def load(path):
                 continue
             records.append(r)
     records.sort(key=lambda r: r["t"])
+    smooth(records)
     return records
+
+
+def smooth(records, half=SMOOTH_S):
+    """Add pitch_s / roll_s: median of pitch_body / roll_body within +-half seconds."""
+    lo = hi = 0
+    n = len(records)
+    for i, r in enumerate(records):
+        while records[lo]["t"] < r["t"] - half:
+            lo += 1
+        while hi < n and records[hi]["t"] <= r["t"] + half:
+            hi += 1
+        near = records[lo:hi]
+        r["pitch_s"] = statistics.median(x["pitch_body"] for x in near)
+        r["roll_s"] = statistics.median(x.get("roll_body", 0.0) for x in near)
+    return records
+
+
+def pitch(r):
+    return r.get("pitch_s", r["pitch_body"])
+
+
+def roll(r):
+    return r.get("roll_s", r.get("roll_body", 0.0))
+
+
+def held_beyond(window, value, limit, hold=FALL_HOLD_S):
+    """True when value(r) stays beyond limit (same sign as limit) for at least hold seconds."""
+    start = None
+    for r in window:
+        v = value(r)
+        if (v >= limit) if limit > 0 else (v <= limit):
+            if start is None:
+                start = r["t"]
+            if r["t"] - start >= hold:
+                return True
+        else:
+            start = None
+    return False
 
 
 def cmd_in(r):
@@ -95,8 +139,8 @@ def stand_segments(records, min_s=STAND_MIN_S):
                     "start": current[0]["t"],
                     "end": current[-1]["t"],
                     "n": len(current),
-                    "pitch": _stats([r["pitch_body"] for r in current]),
-                    "roll": _stats([r.get("roll_body", 0.0) for r in current]),
+                    "pitch": _stats([pitch(r) for r in current]),
+                    "roll": _stats([roll(r) for r in current]),
                 }
             )
 
@@ -108,7 +152,7 @@ def stand_segments(records, min_s=STAND_MIN_S):
         if not still:
             last_move = r["t"]
         settled = last_move is None or r["t"] - last_move >= SETTLE_S
-        upright = abs(r["pitch_body"]) < FALL_DEG and abs(r.get("roll_body", 0.0)) < FALL_DEG
+        upright = abs(pitch(r)) < FALL_DEG and abs(roll(r)) < FALL_DEG
         k = ("paused" if r.get("paused") else "stand") if still and settled and upright else None
         if current and (k != kind or r["t"] - current[-1]["t"] > GAP_S):
             close()
@@ -141,22 +185,22 @@ def stop_events(records):
 
     for e in events:
         window = [r for r in records if WINDOW[0] <= r["t"] - e["t"] <= WINDOW[1]]
-        before = [r["pitch_body"] for r in window if r["t"] < e["t"]]
-        pitches = [r["pitch_body"] for r in window]
-        rolls = [r.get("roll_body", 0.0) for r in window]
+        before = [pitch(r) for r in window if r["t"] < e["t"]]
+        pitches = [pitch(r) for r in window]
+        rolls = [roll(r) for r in window]
         e["before"] = statistics.fmean(before) if before else float("nan")
         e["max_back"] = max(pitches)
         e["max_forward"] = min(pitches)
         e["max_roll"] = max(abs(x) for x in rolls)
-        e["fell"] = e["max_back"] >= FALL_DEG or e["max_forward"] <= -FALL_DEG or e["max_roll"] >= FALL_DEG
         e["fall_side"] = (
-            "backward" if e["max_back"] >= FALL_DEG
-            else "forward" if e["max_forward"] <= -FALL_DEG
-            else "side" if e["max_roll"] >= FALL_DEG
+            "backward" if held_beyond(window, pitch, FALL_DEG)
+            else "forward" if held_beyond(window, pitch, -FALL_DEG)
+            else "side" if held_beyond(window, roll, FALL_DEG) or held_beyond(window, roll, -FALL_DEG)
             else ""
         )
+        e["fell"] = bool(e["fall_side"])
         e["paused_after"] = any(r.get("paused") for r in window if r["t"] > e["t"])
-        e["trace"] = [(r["t"] - e["t"], r["pitch_body"]) for r in window]
+        e["trace"] = [(r["t"] - e["t"], pitch(r)) for r in window]
     return events
 
 
@@ -224,7 +268,8 @@ def markdown(runs, note=""):
     if note:
         lines += [note, ""]
     lines += [
-        f"Tilt in degrees, + = leaning backward (bias removed). Fall = beyond {FALL_DEG:.0f}°. "
+        f"Tilt in degrees, + = leaning backward (bias removed), median over ±{SMOOTH_S:g} s. "
+        f"Fall = beyond {FALL_DEG:.0f}° for {FALL_HOLD_S:g} s or more. "
         f"Stop window {WINDOW[0]:+.1f} to {WINDOW[1]:+.1f} s.",
         "",
         "## Runs",
@@ -325,7 +370,7 @@ def svg_timeline(run, width=900, height=160, max_points=2000):
     for v in (-FALL_DEG, FALL_DEG):
         parts.append(f'<line x1="{pad_l}" x2="{pad_l + w}" y1="{y(v):.1f}" y2="{y(v):.1f}" stroke="#d33" stroke-dasharray="3 3" stroke-width="0.8"/>')
     step = max(1, len(recs) // max_points)
-    pts = " ".join(f"{x(r['t']):.1f},{y(r['pitch_body']):.1f}" for r in recs[::step])
+    pts = " ".join(f"{x(r['t']):.1f},{y(pitch(r)):.1f}" for r in recs[::step])
     parts.append(f'<polyline points="{pts}" fill="none" stroke="#1f5fbf" stroke-width="1"/>')
     for e in run["stops"]:
         color = "#d33" if e["fell"] else ("#2a8a2a" if e["direction"] == "forward" else "#c77a00")
