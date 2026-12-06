@@ -58,6 +58,11 @@ class DuckConfig:
         self.command_decel_time = self.json_config.get("command_decel_time", 0.4)
         if self.command_decel_time < 0:
             raise ValueError("command_decel_time must be >= 0")
+        # Seconds for a walk command to go from zero to full scale when the stick
+        # is pushed. 0 (default) lets speeding up through unchanged.
+        self.command_accel_time = self.json_config.get("command_accel_time", 0.0)
+        if self.command_accel_time < 0:
+            raise ValueError("command_accel_time must be >= 0")
         self.phase_frequency_factor_offset = self.json_config.get(
             "phase_frequency_factor_offset", 0.0
         )
