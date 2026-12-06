@@ -157,7 +157,7 @@ The policy expects the IMU frame X forward, Y left, Z up. Standing still, the ac
 - If Z is about -9.8, set `imu_upside_down` to `true`.
 - If Z is right but X and Y both have the wrong sign, set `imu_flip_xy` to `true`.
 - `imu_accel_bias` (`[x, y, z]`, m/s²) is added to the accelerometer. If the duck keeps falling backward, a positive X (for example `0.5`, about 3°) makes it lean forward.
-- `imu_max_age_s` (seconds, default `0.25`, `0` disables): if the IMU gives no new data for this long, the walk pauses instead of feeding the policy a frozen sample. A hard fall can knock the BNO055 off the I2C bus (`[IMU]: [Errno 6] No such device or address`); the duck then holds its head up and flails. Press A to resume once the IMU is back; if it pauses again, restart `duck-walk` and check the IMU wiring.
+- `imu_max_age_s` (seconds, default `0.25`, `0` disables): if the IMU gives no new data for this long, the walk pauses instead of feeding the policy a frozen sample. A hard fall can knock the BNO055 off the I2C bus (`[IMU]: [Errno 6] No such device or address`); the duck then holds its head up and flails. Then press A: the walk resumes if the IMU is back; if it is not, the script exits with status 75 and the systemd service (`systemd/duck-walk.service`, `RestartForceExitStatus=75`) starts it again, which opens the IMU again (about 15 s; the servos go limp in between). If that keeps happening, check the IMU wiring. After pulling this change on the Pi, reinstall the unit: `sudo cp systemd/duck-walk.service /etc/systemd/system/ && sudo systemctl daemon-reload`.
 
 ### Walk command ramps (fork addition)
 

@@ -91,3 +91,43 @@ def test_fresh_imu_keeps_walking(monkeypatch, events):
 
     assert len(seen) == 3
     assert rl.paused is False
+
+
+def press_a_on(rl, cycle):
+    """Make the A button 'triggered' only on the given controller cycle."""
+    inner = rl.xbox_controller.get_last_command
+
+    def get_last_command():
+        rl.xbox_controller.buttons.A.triggered = rl.xbox_controller.calls == cycle
+        return inner()
+
+    rl.xbox_controller.get_last_command = get_last_command
+
+
+def test_a_while_the_imu_is_still_frozen_restarts_the_walk(monkeypatch, events, capsys):
+    rl, seen = walk_with_imu(
+        monkeypatch, events, [[0.0] * 7] * 5,
+        clock_times=[10.0, 10.5, 11.0, 11.5, 12.0], read_times=[10.0] * 5,
+    )
+    press_a_on(rl, 3)
+
+    rl.run()  # leaves through the normal cleanup instead of raising
+
+    assert rl.restart_requested is True
+    assert len(seen) == 1
+    assert "restarting the walk (exit 75" in capsys.readouterr().out
+
+
+def test_a_after_the_imu_is_back_just_resumes(monkeypatch, events):
+    # frozen on cycles 1-2, back (fresh reads) from cycle 3, A on cycle 3
+    rl, seen = walk_with_imu(
+        monkeypatch, events, [[0.0] * 7] * 5,
+        clock_times=[10.0, 10.5, 11.0, 11.5, 12.0], read_times=[10.0, 10.0, 11.0, 11.5, 12.0],
+    )
+    press_a_on(rl, 3)
+
+    rl.run()
+
+    assert rl.restart_requested is False
+    assert rl.paused is False
+    assert len(seen) == 3  # cycle 1, then cycles 4 and 5 after A

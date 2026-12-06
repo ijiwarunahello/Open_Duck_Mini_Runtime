@@ -4,6 +4,9 @@
 # stays limp until someone connects. When the script ends for any reason
 # (systemctl stop, exception, kill) the servos are turned off and the service is
 # not restarted: power-cycle the duck or `sudo systemctl start duck-walk`.
+# One exception: when the IMU stops giving data (a fall can knock it off the I2C
+# bus) and the operator presses A, the script exits with status 75 and systemd
+# starts it again, which opens the IMU again (imu_health.py).
 #
 # Paths assume the user `duck` and the repository at ~/Open_Duck_Mini_Runtime
 # with its uv virtual environment (.venv). Override with
@@ -29,6 +32,8 @@ ExecStopPost=/home/duck/Open_Duck_Mini_Runtime/.venv/bin/python -u turn_off.py
 KillSignal=SIGINT
 TimeoutStopSec=10
 Restart=no
+RestartForceExitStatus=75
+RestartSec=1
 
 [Install]
 WantedBy=multi-user.target

@@ -1,12 +1,13 @@
 import time
 import pickle
+import sys
 
 import numpy as np
 from mini_bdx_runtime.rustypot_position_hwi import HWI
 from mini_bdx_runtime.onnx_infer import OnnxInfer
 
 from mini_bdx_runtime.raw_imu import Imu
-from mini_bdx_runtime.imu_health import ImuWatchdog
+from mini_bdx_runtime.imu_health import RESTART_EXIT_CODE, ImuWatchdog, RestartRequested
 from mini_bdx_runtime.poly_reference_motion import PolyReferenceMotion
 from mini_bdx_runtime.xbox_controller import XBoxController
 from mini_bdx_runtime.feet_contacts import FeetContacts
@@ -107,6 +108,7 @@ class RLWalk:
             raise
         # see imu_health.py: pause instead of walking on a frozen IMU sample
         self.imu_watchdog = ImuWatchdog(getattr(self.duck_config, "imu_max_age_s", 0.25))
+        self.restart_requested = False
 
         # Wait for the controller before touching the servos, so that the duck
         # stays limp after power-on until someone can drive it (systemd start).
@@ -326,6 +328,10 @@ class RLWalk:
         except Exception as e:  # a bad event must not stop the walk loop
             print(f"Network event {event} failed: {e}")
 
+    def imu_stale(self):
+        last_read_t = getattr(self.imu, "last_read_t", None)
+        return last_read_t is not None and self.imu_watchdog.stale(last_read_t)
+
     def run(self):
         i = 0
         try:
@@ -373,6 +379,16 @@ class RLWalk:
                         self.antennas.set_position_left(left_trigger)
                         self.antennas.set_position_right(right_trigger)
 
+                    if self.buttons.A.triggered and self.paused and self.imu_stale():
+                        # The IMU did not come back (a fall can knock it off the I2C
+                        # bus until it is opened again): start the walk over.
+                        print(
+                            f"IMU still gives no new data: restarting the walk (exit {RESTART_EXIT_CODE}; "
+                            "systemd starts duck-walk again)"
+                        )
+                        self.restart_requested = True
+                        raise RestartRequested()
+
                     if self.buttons.A.triggered:
                         self.paused = not self.paused
                         if self.paused:
@@ -406,14 +422,14 @@ class RLWalk:
                     time.sleep(0.1)
                     continue
 
-                last_read_t = getattr(self.imu, "last_read_t", None)
-                if last_read_t is not None and self.imu_watchdog.stale(last_read_t):
+                if self.imu_stale():
                     # The policy would act on a frozen sample (imu_health.py). Hold the
-                    # last targets; the operator unpauses with A once the IMU is back.
+                    # last targets; A then resumes, or restarts the walk if the IMU is
+                    # still not back.
                     self.paused = True
                     print(
-                        f"IMU gave no new data for {self.imu_watchdog.age(last_read_t):.2f} s: PAUSE "
-                        "(press A when it is back; if it is not, restart duck-walk and check the IMU wiring)"
+                        f"IMU gave no new data for {self.imu_watchdog.age(self.imu.last_read_t):.2f} s: PAUSE "
+                        "(press A: resumes if the IMU is back, otherwise restarts duck-walk)"
                     )
                     continue
 
@@ -503,7 +519,7 @@ class RLWalk:
                     )
                 time.sleep(max(0, 1 / self.control_freq - took))
 
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, RestartRequested):
             if self.duck_config.antennas:
                 self.antennas.stop()
             if self.duck_config.eyes:
@@ -588,3 +604,5 @@ if __name__ == "__main__":
     )
     print("Done instantiating RLWalk")
     rl_walk.run()
+    if rl_walk.restart_requested:
+        sys.exit(RESTART_EXIT_CODE)
