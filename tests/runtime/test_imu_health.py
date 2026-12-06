@@ -131,3 +131,45 @@ def test_a_after_the_imu_is_back_just_resumes(monkeypatch, events):
     assert rl.restart_requested is False
     assert rl.paused is False
     assert len(seen) == 3  # cycle 1, then cycles 4 and 5 after A
+
+
+def test_usable_rejects_what_a_reset_sensor_returns():
+    from mini_bdx_runtime.mini_bdx_runtime.imu_health import usable
+
+    assert usable((0.1, 0.0, -0.2), (0.3, 0.0, 9.8))
+    assert not usable((None, None, None), (None, None, None))  # CONFIG mode
+    assert not usable((0.1, 0.0, -0.2), (None, None, None))
+    assert not usable(None, (0.3, 0.0, 9.8))
+
+
+def test_recovery_ignores_a_single_bad_read_then_retries_every_half_second():
+    from mini_bdx_runtime.mini_bdx_runtime.imu_health import ImuRecovery
+
+    clock = Clock(0.0)
+    rec = ImuRecovery(min_fail_s=0.1, retry_s=0.5, clock=clock)
+    assert rec.failed() is False  # t=0, first failure
+    clock.t = 0.05
+    assert rec.failed() is False
+    clock.t = 0.12
+    assert rec.failed() is True  # failing for 0.1 s: set it up
+    clock.t = 0.4
+    assert rec.failed() is False  # too soon after the last try
+    clock.t = 0.63
+    assert rec.failed() is True
+    assert rec.failures == 5
+    clock.t = 1.2
+    assert rec.ok() == pytest.approx(1.2)
+    assert rec.failures == 0
+    assert rec.ok() is None  # already fine
+
+
+def test_recovery_after_a_blip_starts_counting_again():
+    from mini_bdx_runtime.mini_bdx_runtime.imu_health import ImuRecovery
+
+    clock = Clock(0.0)
+    rec = ImuRecovery(clock=clock)
+    rec.failed()
+    clock.t = 0.02
+    assert rec.ok() == pytest.approx(0.02)
+    clock.t = 5.0
+    assert rec.failed() is False  # a new failure needs its own 0.1 s
