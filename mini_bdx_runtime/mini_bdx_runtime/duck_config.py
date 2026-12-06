@@ -58,6 +58,11 @@ class DuckConfig:
         self.command_decel_time = self.json_config.get("command_decel_time", 0.4)
         if self.command_decel_time < 0:
             raise ValueError("command_decel_time must be >= 0")
+        # see imu_health.py. Pause the policy when the IMU has given no new data for
+        # this many seconds. 0 disables the check.
+        self.imu_max_age_s = self.json_config.get("imu_max_age_s", 0.25)
+        if self.imu_max_age_s < 0:
+            raise ValueError("imu_max_age_s must be >= 0")
         # Seconds for a walk command to go from zero to full scale when the stick
         # is pushed. 0 (default) lets speeding up through unchanged.
         self.command_accel_time = self.json_config.get("command_accel_time", 0.0)

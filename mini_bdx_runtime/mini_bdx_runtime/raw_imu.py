@@ -10,6 +10,7 @@ from threading import Thread
 import time
 
 from mini_bdx_runtime.imu_correction import correct_imu
+from mini_bdx_runtime.imu_health import put_latest
 
 
 # TODO filter spikes
@@ -106,6 +107,8 @@ class Imu:
             "accelero": [0, 0, 0],
         }
         self.imu_queue = Queue(maxsize=1)
+        # time.monotonic() of the last successful read (imu_health.ImuWatchdog)
+        self.last_read_t = time.monotonic()
         Thread(target=self.imu_worker, daemon=True).start()
 
     def tare_x(self):
@@ -138,6 +141,7 @@ class Imu:
                 accelero = np.array(self.imu.acceleration).copy()
             except Exception as e:
                 print("[IMU]:", e)
+                time.sleep(1 / self.sampling_freq)  # do not spin on a dead bus
                 continue
 
             if gyro is None or accelero is None:
@@ -157,7 +161,8 @@ class Imu:
                 "accelero": accelero,
             }
 
-            self.imu_queue.put(data)
+            self.last_read_t = time.monotonic()
+            put_latest(self.imu_queue, data)
             took = time.time() - s
             time.sleep(max(0, 1 / self.sampling_freq - took))
 
