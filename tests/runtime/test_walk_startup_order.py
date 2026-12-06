@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from mini_bdx_runtime.mini_bdx_runtime import imu_health
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "v2_rl_walk_mujoco.py"
 
 
@@ -77,6 +79,7 @@ def install_fakes(monkeypatch, events, imu_error=None):
         for attr, value in attrs.items():
             setattr(module, attr, value)
         monkeypatch.setitem(sys.modules, f"mini_bdx_runtime.{name}", module)
+    monkeypatch.setitem(sys.modules, "mini_bdx_runtime.imu_health", imu_health)
 
 
 def load_walk_module(monkeypatch, events, imu_error=None):

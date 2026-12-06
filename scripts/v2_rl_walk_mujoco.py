@@ -6,6 +6,7 @@ from mini_bdx_runtime.rustypot_position_hwi import HWI
 from mini_bdx_runtime.onnx_infer import OnnxInfer
 
 from mini_bdx_runtime.raw_imu import Imu
+from mini_bdx_runtime.imu_health import ImuWatchdog
 from mini_bdx_runtime.poly_reference_motion import PolyReferenceMotion
 from mini_bdx_runtime.xbox_controller import XBoxController
 from mini_bdx_runtime.feet_contacts import FeetContacts
@@ -92,6 +93,8 @@ class RLWalk:
         except Exception as e:
             print(f"IMU (BNO055) not found on I2C bus 1 (0x28): check wiring ({e})")
             raise
+        # see imu_health.py: pause instead of walking on a frozen IMU sample
+        self.imu_watchdog = ImuWatchdog(getattr(self.duck_config, "imu_max_age_s", 0.25))
 
         # Wait for the controller before touching the servos, so that the duck
         # stays limp after power-on until someone can drive it (systemd start).
@@ -383,6 +386,17 @@ class RLWalk:
 
                 if self.paused:
                     time.sleep(0.1)
+                    continue
+
+                last_read_t = getattr(self.imu, "last_read_t", None)
+                if last_read_t is not None and self.imu_watchdog.stale(last_read_t):
+                    # The policy would act on a frozen sample (imu_health.py). Hold the
+                    # last targets; the operator unpauses with A once the IMU is back.
+                    self.paused = True
+                    print(
+                        f"IMU gave no new data for {self.imu_watchdog.age(last_read_t):.2f} s: PAUSE "
+                        "(press A when it is back; if it is not, restart duck-walk and check the IMU wiring)"
+                    )
                     continue
 
                 self.last_commands = self.command_ramp.apply(self.last_commands)

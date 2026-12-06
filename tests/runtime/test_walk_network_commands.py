@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from mini_bdx_runtime.mini_bdx_runtime import command_ramp, network_commands
+from mini_bdx_runtime.mini_bdx_runtime import command_ramp, imu_health, network_commands
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "v2_rl_walk_mujoco.py"
 
@@ -113,6 +113,7 @@ def install_fakes(monkeypatch, events, config):
             setattr(module, attr, value)
         monkeypatch.setitem(sys.modules, f"mini_bdx_runtime.{name}", module)
     monkeypatch.setitem(sys.modules, "mini_bdx_runtime.network_commands", network_commands)
+    monkeypatch.setitem(sys.modules, "mini_bdx_runtime.imu_health", imu_health)
     return FakeController
 
 
