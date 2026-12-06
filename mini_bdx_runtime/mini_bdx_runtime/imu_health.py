@@ -6,13 +6,23 @@ feeding the policy the last one, taken mid-fall: a constant backward tilt and sp
 duck held its head up and flailed slowly with bent knees until the service was restarted.
 
 raw_imu.Imu records when it last read the sensor; the walk loop pauses the policy when
-that is older than ``imu_max_age_s`` (duck_config.json).
+that is older than ``imu_max_age_s`` (duck_config.json). Pressing A then resumes the walk
+if the IMU is back; if it is not, the walk script exits with RESTART_EXIT_CODE and systemd
+starts it again (systemd/duck-walk.service: RestartForceExitStatus), which opens the IMU
+again.
 """
 
 from __future__ import annotations
 
 import time
 from queue import Empty, Full
+
+# Exit status that asks systemd to start duck-walk again (EX_TEMPFAIL)
+RESTART_EXIT_CODE = 75
+
+
+class RestartRequested(Exception):
+    """Raised in the walk loop to leave through the normal cleanup and restart."""
 
 
 def put_latest(q, item):
