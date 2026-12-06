@@ -38,6 +38,7 @@ class RLWalk:
         replay_obs=None,
         cutoff_frequency=None,
         telemetry=None,
+        lean_log=None,
     ):
 
         self.duck_config = DuckConfig(config_json_path=duck_config_path)
@@ -52,6 +53,17 @@ class RLWalk:
                 print(f"Telemetry: {telemetry}")
             except Exception as e:  # the display is optional; walking is not
                 print(f"Telemetry disabled: {e}")
+
+        # Optional tilt record for tools/lean_report (W65), off by default.
+        self.lean_log = None
+        if lean_log:
+            try:
+                from mini_bdx_runtime.lean_log import LeanLog
+
+                self.lean_log = LeanLog(lean_log, self.duck_config.imu_accel_bias)
+                print(f"Lean log: {self.lean_log.path}")
+            except Exception as e:  # the record is optional; walking is not
+                print(f"Lean log disabled: {e}")
 
         self.commands = commands
         self.pitch_bias = pitch_bias
@@ -145,7 +157,9 @@ class RLWalk:
 
         self.last_commands = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         self.command_ramp = DecelRamp(
-            self.duck_config.command_decel_time, 1 / self.control_freq
+            self.duck_config.command_decel_time,
+            1 / self.control_freq,
+            accel_time=getattr(self.duck_config, "command_accel_time", 0.0),
         )
 
         self.paused = self.duck_config.start_paused
@@ -385,6 +399,10 @@ class RLWalk:
                     )
 
                 if self.paused:
+                    if self.lean_log is not None:
+                        # Same as telemetry: the policy does not read the IMU while paused
+                        imu_data = self.imu.get_data()
+                        self.lean_log.write(True, self.last_commands, self.last_commands, imu_data)
                     time.sleep(0.1)
                     continue
 
@@ -399,11 +417,18 @@ class RLWalk:
                     )
                     continue
 
+                commands_in = self.last_commands
                 self.last_commands = self.command_ramp.apply(self.last_commands)
 
                 obs = self.get_obs()
                 if obs is None:
                     continue
+
+                if self.lean_log is not None:
+                    # get_obs() just took the policy's sample; reuse it
+                    self.lean_log.write(
+                        False, commands_in, self.last_commands, self.imu.last_imu_data
+                    )
 
                 self.imitation_i += 1 * (
                     self.phase_frequency_factor + self.phase_frequency_factor_offset
@@ -536,6 +561,12 @@ if __name__ == "__main__":
         default=os.environ.get("DUCK_TELEMETRY"),
         help="HOST:PORT to send state datagrams to (booth display). Default: $DUCK_TELEMETRY, off when unset",
     )
+    parser.add_argument(
+        "--lean_log",
+        type=str,
+        default=os.environ.get("DUCK_LEAN_LOG"),
+        help="directory (one dated JSONL file per start) or .jsonl file for the tilt record read by tools/lean_report. Default: $DUCK_LEAN_LOG, off when unset",
+    )
 
     args = parser.parse_args()
     pid = [args.p, args.i, args.d]
@@ -553,6 +584,7 @@ if __name__ == "__main__":
         replay_obs=args.replay_obs,
         cutoff_frequency=args.cutoff_frequency,
         telemetry=args.telemetry,
+        lean_log=args.lean_log,
     )
     print("Done instantiating RLWalk")
     rl_walk.run()

@@ -6,6 +6,7 @@
     "phase_frequency_factor_offset": 0.0,
     "command_decel_time": 0.4,
     "imu_max_age_s": 0.25,
+    "command_accel_time": 0.0,
     "network_commands": {
         "enabled": false,
         "port": 8093,

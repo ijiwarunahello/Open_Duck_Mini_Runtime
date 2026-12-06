@@ -157,10 +157,25 @@ The policy expects the IMU frame X forward, Y left, Z up. Standing still, the ac
 - If Z is about -9.8, set `imu_upside_down` to `true`.
 - If Z is right but X and Y both have the wrong sign, set `imu_flip_xy` to `true`.
 - `imu_accel_bias` (`[x, y, z]`, m/s²) is added to the accelerometer. If the duck keeps falling backward, a positive X (for example `0.5`, about 3°) makes it lean forward.
-
 - `imu_max_age_s` (seconds, default `0.25`, `0` disables): if the IMU gives no new data for this long, the walk pauses instead of feeding the policy a frozen sample. A hard fall can knock the BNO055 off the I2C bus (`[IMU]: [Errno 6] No such device or address`); the duck then holds its head up and flails. Press A to resume once the IMU is back; if it pauses again, restart `duck-walk` and check the IMU wiring.
 
+### Walk command ramps (fork addition)
+
+- `command_decel_time` (seconds, default `0.4`): when the stick is released or pulled back, a full-scale walk command takes this long to reach zero. `0` turns it off.
+- `command_accel_time` (seconds, default `0`, off): when the stick is pushed, a walk command takes this long to go from zero to full scale (0.15 m/s forward). Try it if the duck leans backward and falls when it speeds up, for example `0.5`. A reversal still stops first (`command_decel_time`), then speeds up the other way on this ramp.
+
 To run the walk without a controller, add `--no-commands`. The commands then stay at zero and the duck stands in place.
+
+### Record the lean (fork addition)
+
+`--lean_log PATH` (default: `$DUCK_LEAN_LOG`, off when unset) writes one JSON line per walk cycle (50 Hz; 10 Hz while paused): the walk commands before (`cmd_in`) and after (`cmd`) the deceleration ramp, and the tilt in degrees. `pitch` is positive when the duck leans backward and `roll` when it leans to its right; `pitch_body` / `roll_body` remove `imu_accel_bias` again, so runs with a different bias compare directly. A directory gets one dated file per start (`lean-YYYYmmdd-HHMMSS.jsonl`); a path ending in `.jsonl` is used as is. Under systemd, add a drop-in with `Environment=DUCK_LEAN_LOG=/home/duck/lean_logs`.
+
+`python -m tools.lean_report LOG_OR_DIR... --out DIR [--note "floor: rug"]` turns the files into `lean_report.md` and a single `lean_report.html` (SVG lines), one row per file:
+
+- standing: stretches of at least 2 s with all walk commands zero, from 2 s after the last move and upright only, walking and paused apart (mean, min, max of `pitch_body`);
+- stops: each release of the forward/backward stick (from beyond 0.03 m/s to below 0.01), forward or backward, with the largest backward and forward tilt from -0.5 to +2 s around it;
+- tilts are a moving median over ±0.1 s (foot impacts make single accelerometer samples read 40° or more while walking). A fall is a median tilt beyond 35° held for 0.3 s; it is an estimate from the IMU only;
+- falls: each fall once (stretches less than 3 s apart are one), with the forward stick at the onset and 1 s before and how long after the last push it began, so a fall while walking is not mistaken for a fall after stopping.
 
 ## Find the joints offsets
 
